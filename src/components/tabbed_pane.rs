@@ -69,16 +69,14 @@ impl TabFrameBorder {
         let w = area.width;
         let bt = self.border_type;
 
-        // ╭ at top-left only — no ─ bar, no ╮
-        buf.set_string(area.x, area.y, bt.top_left_corner_symbol(), sty);
-
-        // │ on left: rows 1..h-1
+        // ╭ at row 1 (top-left corner of content box), │ for rows 2..h-1
         let vert = bt.vertical_symbol();
-        for row in 1..h.saturating_sub(1) {
+        buf.set_string(area.x, area.y + 1, bt.top_left_corner_symbol(), sty);
+        for row in 2..h.saturating_sub(1) {
             buf.set_string(area.x, area.y + row, vert, sty);
         }
 
-        // │ on right: rows 1..h-1
+        // │ on right: rows 1..h-1 only — tab row (row 0) has no outer border
         for row in 1..h.saturating_sub(1) {
             buf.set_string(area.x + w - 1, area.y + row, vert, sty);
         }
@@ -234,6 +232,22 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> TabbedPane<Id> {
         buf.set_string(outer_right_x, sep_y, right_char, border_style);
     }
 
+    /// For Raised style: where the separator meets the right outer border, patch `┤`.
+    fn patch_raised_right_junction(&self, frame: &mut Frame<'_>, inner: Rect, border_style: Style) {
+        if !self.tab_band.show_separator {
+            return;
+        }
+        let sep_y = inner.y + 1;
+        if sep_y >= inner.y + inner.height {
+            return;
+        }
+        let right_x = inner.x.saturating_add(inner.width); // = area.x + area.width - 1
+        let bt = self.tab_frame_border.as_ref().map(|t| t.border_type())
+            .unwrap_or(BorderType::Rounded);
+        let ch = bt.top_right_corner_symbol(); // ╮ for Rounded — separator goes left, border continues down
+        frame.buffer_mut().set_string(right_x, sep_y, ch, border_style);
+    }
+
     fn set_outer_focus(&mut self, focused: bool) {
         self.focused = focused;
         self.tab_band.outer_focused = focused;
@@ -329,7 +343,30 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> Render for TabbedPane<Id> {
             );
             self.tab_band.render_with_context(frame, band_area, ctx);
             self.stack.render_with_context(frame, stack_area, ctx);
-            self.patch_separator_junctions(frame, inner);
+            if self.tab_band.style == TabBandStyle::Raised {
+                // Draw left │ at the tab row only when the leftmost tab is active,
+                // giving the visual impression of the selected tab's left wall.
+                let first_is_active = self.tab_band.scroll_offset == 0
+                    && self.tab_band.active_index == 0;
+                if first_is_active {
+                    let bt = self.tab_frame_border.as_ref()
+                        .map(|t| t.border_type())
+                        .unwrap_or(BorderType::Rounded);
+                    let sty = Style::default().fg(fg);
+                    // Tab row: draw left wall of the active tab
+                    frame.buffer_mut().set_string(area.x, area.y, bt.vertical_symbol(), sty);
+                    // Separator row: overwrite ╭ with │ so the left wall is continuous
+                    if area.height > 1 {
+                        frame.buffer_mut().set_string(area.x, area.y + 1, bt.vertical_symbol(), sty);
+                    }
+                }
+            }
+            if self.tab_band.style == TabBandStyle::Raised {
+                // For Raised: separator connects to the right border with ┤.
+                self.patch_raised_right_junction(frame, inner, Style::default().fg(fg));
+            } else {
+                self.patch_separator_junctions(frame, inner);
+            }
         } else {
             let band_area = Rect::new(inner.x, inner.y, inner.width, inner.height.min(band_h));
             self.tab_band.render_with_context(frame, band_area, ctx);
