@@ -6,7 +6,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::Frame;
-use crate::system::{EventBus, Id};
+use crate::system::{EventBus, Id, SharedUiLogger};
 use crate::themes::Theme;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -125,10 +125,10 @@ impl BoxSet {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ComponentContext {
     pub theme: Theme,
     pub horizontal_gradient: Option<HorizontalGradient>,
+    pub logger: Option<SharedUiLogger>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -143,6 +143,7 @@ impl ComponentContext {
         Self {
             theme,
             horizontal_gradient: None,
+            logger: None,
         }
     }
 
@@ -150,12 +151,43 @@ impl ComponentContext {
         Self {
             theme,
             horizontal_gradient: self.horizontal_gradient,
+            logger: self.logger,
         }
     }
 
     pub fn with_horizontal_gradient(mut self, gradient: HorizontalGradient) -> Self {
         self.horizontal_gradient = Some(gradient);
         self
+    }
+
+    pub fn with_logger(mut self, logger: SharedUiLogger) -> Self {
+        self.logger = Some(logger);
+        self
+    }
+
+    pub fn with_logger_handle(mut self, logger: Option<SharedUiLogger>) -> Self {
+        self.logger = logger;
+        self
+    }
+}
+
+impl Clone for ComponentContext {
+    fn clone(&self) -> Self {
+        Self {
+            theme: self.theme.clone(),
+            horizontal_gradient: self.horizontal_gradient,
+            logger: self.logger.clone(),
+        }
+    }
+}
+
+impl std::fmt::Debug for ComponentContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ComponentContext")
+            .field("theme", &self.theme)
+            .field("horizontal_gradient", &self.horizontal_gradient)
+            .field("logger", &self.logger.as_ref().map(|_| "Some(UiLogger)"))
+            .finish()
     }
 }
 
@@ -267,6 +299,7 @@ impl Default for ComponentContext {
         Self {
             theme: Theme::default(),
             horizontal_gradient: None,
+            logger: None,
         }
     }
 }
@@ -630,11 +663,84 @@ pub enum ToastKind {
     Error,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UiComponentType {
+    Button,
+    Label,
+    Menu,
+    Popup,
+    Select,
+    TabBand,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UiComponentEvent {
+    Focused,
+    Blurred,
+    Hovered,
+    Clicked,
+    RightClicked,
+    DoubleClicked,
+    Select,
+    HighlightChanged,
+    ItemCommitted,
+    Closed,
+    Selected,
+    CloseRequested,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct UiActionPayload {
+    pub text: Option<String>,
+    pub key: Option<String>,
+    pub value: Option<String>,
+    pub index: Option<usize>,
+    pub selected: Option<bool>,
+    pub item_id: Option<Id>,
+}
+
+impl UiActionPayload {
+    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+        self.text = Some(text.into());
+        self
+    }
+
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    pub fn with_value(mut self, value: impl Into<String>) -> Self {
+        self.value = Some(value.into());
+        self
+    }
+
+    pub fn with_index(mut self, index: usize) -> Self {
+        self.index = Some(index);
+        self
+    }
+
+    pub fn with_selected(mut self, selected: bool) -> Self {
+        self.selected = Some(selected);
+        self
+    }
+
+    pub fn with_item_id(mut self, item_id: Id) -> Self {
+        self.item_id = Some(item_id);
+        self
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum UiAction {
     SystemHitTest { id: Id, column: u16, row: u16 },
     AccordionToggled { id: Id, open: bool },
-    ButtonPressed { id: Id, text: String },
+    ComponentEvent {
+        component: UiComponentType,
+        id: Id,
+        event: UiComponentEvent,
+        payload: UiActionPayload,
+    },
     ColorSelected { id: Id, index: usize, color: Color },
     GlyphSelected { id: Id, codepoint: usize },
     TableCellSelected {
@@ -740,45 +846,6 @@ pub enum UiAction {
     TableFiltered { id: Id, column_index: usize, filter_text: String },
     TreeSelectionChanged { id: Id, selected: Option<String> },
     TreeNodeToggled { id: Id, node_id: String, expanded: bool },
-    SelectChanged {
-        id: Id,
-        selected_index: usize,
-        selected_key: String,
-        selected_value: String,
-    },
-    SelectMultipleChanged {
-        id: Id,
-        item_key: String,
-        item_value: String,
-        selected: bool,
-    },
-    TabSelected {
-        id: Id,
-        tab_id: Id,
-    },
-    TabCloseRequested {
-        id: Id,
-        tab_id: Id,
-    },
-    MenuItemSelected {
-        id: Id,
-        index: usize,
-        item_key: String,
-        item_value: String,
-    },
-    PopupHighlightChanged {
-        id: Id,
-        index: usize,
-        item_key: String,
-        item_value: String,
-    },
-    PopupItemCommitted {
-        id: Id,
-        index: usize,
-        item_key: String,
-        item_value: String,
-    },
-    PopupClosed { id: Id },
     TooltipRequested {
         id: Id,
         text: String,
@@ -801,6 +868,8 @@ pub enum UiAction {
         /// Override auto-dismiss delay in ms. `Some(0)` = never dismiss. `None` = use theme default.
         duration_ms: Option<u64>,
     },
+    /// A navigation menu item was activated (clicked or Enter pressed).
+    NavItemSelected { id: Id, key: String, label: String },
 }
 
 impl UiAction {
@@ -808,7 +877,7 @@ impl UiAction {
         match self {
             Self::SystemHitTest { id, .. }
             | Self::AccordionToggled { id, .. }
-            | Self::ButtonPressed { id, .. }
+            | Self::ComponentEvent { id, .. }
             | Self::ColorSelected { id, .. }
             | Self::GlyphSelected { id, .. }
             | Self::TableCellSelected { id, .. }
@@ -836,17 +905,17 @@ impl UiAction {
             | Self::TableFiltered { id, .. }
             | Self::TreeSelectionChanged { id, .. }
             | Self::TreeNodeToggled { id, .. }
-            | Self::SelectChanged { id, .. }
-            | Self::SelectMultipleChanged { id, .. }
-            | Self::TabSelected { id, .. }
-            | Self::TabCloseRequested { id, .. }
-            | Self::MenuItemSelected { id, .. }
-            | Self::PopupHighlightChanged { id, .. }
-            | Self::PopupItemCommitted { id, .. }
-            | Self::PopupClosed { id, .. }
             | Self::TooltipRequested { id, .. }
             | Self::OverlayChanged { id, .. }
-            | Self::ToastRequested { id, .. } => id,
+            | Self::ToastRequested { id, .. }
+            | Self::NavItemSelected { id, .. } => id,
         }
     }
+}
+
+
+/// Implemented by enums that want to be used with [`select_box_enum!`].
+/// Return a static slice of every variant in display order.
+pub trait Variants: Sized + std::fmt::Display + Into<String> + Clone {
+    fn variants() -> &'static [Self];
 }

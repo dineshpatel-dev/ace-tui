@@ -6,8 +6,9 @@ use ratatui::style::{Color, Style};
 use ratatui::widgets::{Paragraph, Widget};
 use ratatui::Frame;
 
-use crate::components::border::{BorderStyle, ControlChrome};
+use crate::components::border::{BorderStyle, BorderType, ControlChrome};
 use crate::components::padding::{Padding, inset_rect};
+use crate::text::screen_width;
 use crate::themes::{Theme, THEME_PRIMARY};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent, Identified,
@@ -92,6 +93,12 @@ impl<Id: Clone + Eq + Hash + 'static> Chip<Id> {
         self
     }
 
+    pub fn with_no_border(mut self) -> Self {
+        self.chrome
+            .set_visual(self.chrome.visual().clone().with_border_type(BorderType::None));
+        self
+    }
+
     pub fn with_width(mut self, width: u16) -> Self {
         self.size_constraint = self.size_constraint.with_width(width);
         self
@@ -109,19 +116,13 @@ impl<Id: Clone + Eq + Hash + 'static> Chip<Id> {
 
     pub fn preferred_width(&self) -> u16 {
         text_width(&self.state.text)
-            .saturating_add(self.state.padding.padding.left)
-            .saturating_add(self.state.padding.padding.right)
-            .saturating_add(self.state.padding.margin.left)
-            .saturating_add(self.state.padding.margin.right)
+            .saturating_add(self.state.padding.width_overhead())
             .max(1)
     }
 
     pub fn preferred_height(&self) -> u16 {
         1u16
-            .saturating_add(self.state.padding.padding.top)
-            .saturating_add(self.state.padding.padding.bottom)
-            .saturating_add(self.state.padding.margin.top)
-            .saturating_add(self.state.padding.margin.bottom)
+            .saturating_add(self.state.padding.height_overhead())
             .max(1)
     }
 }
@@ -207,7 +208,7 @@ impl<Id: Clone + Eq + Hash + 'static> HandleEvent for Chip<Id> {
 }
 
 fn text_width(text: &str) -> u16 {
-    text.chars().count().min(u16::MAX as usize) as u16
+    screen_width(text).min(u16::MAX as usize) as u16
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Chip<Id> {

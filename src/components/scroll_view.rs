@@ -14,6 +14,7 @@ use crate::components::scroll_pane::{
     ScrollHitFlash, ScrollPaneState, ScrollThumbHit, ScrollTrackHit,
 };
 use crate::system::EventBus;
+use crate::text::screen_width;
 use crate::themes::{Theme, THEME_BORDER_TYPE};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent, Identified,
@@ -55,6 +56,12 @@ impl<Id: Clone + Eq + Hash + 'static> ScrollView<Id> {
         }
     }
 
+    pub fn with_no_border(mut self) -> Self {
+        self.chrome
+            .set_visual(self.chrome.visual().clone().with_border_type(BorderType::None));
+        self
+    }
+
     fn border_type(&self, ctx: &ComponentContext) -> BorderType {
         let theme = self.theme_binding.resolve(&ctx.theme);
         BorderType::from_theme_value(&theme.text_or_default(THEME_BORDER_TYPE, "rounded"))
@@ -66,7 +73,7 @@ impl<Id: Clone + Eq + Hash + 'static> ScrollView<Id> {
     }
 
     fn scroll_pane_state(&self) -> ScrollPaneState {
-        let total_cols = self.lines.iter().map(|s| s.chars().count()).max().unwrap_or(0);
+        let total_cols = self.lines.iter().map(|s| screen_width(s)).max().unwrap_or(0);
         ScrollPaneState {
             offset: self.y_offset,
             total_items: self.lines.len(),

@@ -9,7 +9,10 @@ use ratatui::widgets::{Block, Paragraph};
 use ratatui::Frame;
 
 use crate::components::pane::Pane;
-use crate::system::{render_tooltip, EventBus, ToastManager, TooltipManager, Id as SystemId};
+use crate::system::{
+    EventBus, SharedUiLogger, ToastManager, TooltipManager, Id as SystemId, push_ui_logger,
+    render_tooltip,
+};
 use crate::themes::{Theme, THEME_NORMAL};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent, Identified,
@@ -40,6 +43,7 @@ pub struct AppRoot<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C:
     /// Registered via `UiAction::OverlayChanged { rect: Some(_) }`, removed via `rect: None`.
     overlay_stack: Vec<(crate::system::Id, Rect)>,
     toast_manager: ToastManager,
+    logger: Option<SharedUiLogger>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -63,6 +67,7 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> AppRo
             scroll_repeat: None,
             overlay_stack: Vec::new(),
             toast_manager: ToastManager::new(),
+            logger: None,
         }
     }
 
@@ -74,6 +79,11 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> AppRo
     pub fn with_theme(mut self, theme: Theme) -> Self {
         self.child.apply_theme(theme.clone());
         self.theme_binding.set_merged_theme(theme);
+        self
+    }
+
+    pub fn with_logger(mut self, logger: SharedUiLogger) -> Self {
+        self.logger = Some(logger);
         self
     }
 
@@ -448,6 +458,7 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Focus
 
 impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> HandleEvent for AppRoot<Id, C> {
     fn handle_event(&mut self, area: Rect, event: UiRawEvent, _bus: &mut EventBus) -> EventResult {
+        let _logger_guard = push_ui_logger(self.logger.clone());
         let result = {
             let child_result =
                 self.child
@@ -472,6 +483,9 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Handl
                 }
             }
         };
+        for action in self.child.drain_actions() {
+            self.event_bus.publish(action);
+        }
         if result.is_consumed() {
             self.dispatch_actions();
         }
@@ -481,6 +495,7 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Handl
 
 impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Render for AppRoot<Id, C> {
     fn render_with_context(&self, frame: &mut Frame<'_>, area: Rect, ctx: &ComponentContext) {
+        let _logger_guard = push_ui_logger(self.logger.clone());
         if area.width == 0 || area.height == 0 {
             return;
         }
@@ -505,7 +520,11 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Rende
         }
 
         self.child
-            .render_with_context(frame, self.content_area(area), &ComponentContext::new(theme.clone()));
+            .render_with_context(
+                frame,
+                self.content_area(area),
+                &ComponentContext::new(theme.clone()).with_logger_handle(self.logger.clone()),
+            );
         if !self.toast_manager.is_empty() {
             self.toast_manager.render(area, frame.buffer_mut(), &theme);
         }

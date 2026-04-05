@@ -1,6 +1,6 @@
-# tui-core
+# ace-tui
 
-`tui-core` is a reusable terminal UI component crate.
+`ace-tui` is a reusable terminal UI component crate.
 
 ## Goal
 
@@ -73,6 +73,16 @@ Key: Down
 
 If `TableView` handles `Down`, bubbling stops.
 If not, parent/container may remap it (for example, to focus movement).
+
+## License
+
+This repository is released under a custom non-commercial source license.
+
+- Non-commercial use is permitted under the terms in [LICENSE](LICENSE)
+- Commercial or product use requires a separate paid commercial license
+- Attribution to Dinesh Patel and `ace-tui` is required
+
+See [LICENSE](LICENSE) and [COMMERCIAL.md](COMMERCIAL.md).
 
 #### 2) Mouse Move Hover (List/Table)
 

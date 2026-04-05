@@ -170,6 +170,10 @@ impl<Id: Clone + Eq + Hash + 'static> ToggleSwitch<Id> {
         self
     }
 
+    pub fn with_no_border(self) -> Self {
+        self.with_border_type(BorderType::None, BorderPropagation::Local)
+    }
+
     pub fn with_border_type(
         mut self,
         border_type: BorderType,
@@ -428,26 +432,15 @@ fn size_hint(&self) -> crate::traits::SizeHint {
             .count()
             .min(u16::MAX as usize) as u16;
         let inner_width = text_width.max(title_width);
-        let padded_width = inner_width
-            .saturating_add(self.state.padding.padding.left)
-            .saturating_add(self.state.padding.padding.right);
-        let bordered_width = if self.chrome.visual().has_border() {
-            padded_width.saturating_add(2)
-        } else {
-            padded_width
-        };
-        let width = bordered_width
-            .saturating_add(self.state.padding.margin.left)
-            .saturating_add(self.state.padding.margin.right)
+        let border = self.chrome.visual();
+        let width = inner_width
+            .saturating_add(self.state.padding.width_overhead())
+            .saturating_add(border.width_overhead())
             .max(1);
 
-        let mut height = 1u16
-            .saturating_add(self.state.padding.padding.top)
-            .saturating_add(self.state.padding.padding.bottom)
-            .saturating_add(self.state.padding.margin.top)
-            .saturating_add(self.state.padding.margin.bottom);
-        if self.chrome.visual().has_border() {
-            height = height.saturating_add(2);
+        let mut height = 1u16.saturating_add(self.state.padding.height_overhead());
+        if border.has_border() {
+            height = height.saturating_add(border.height_overhead());
         } else if self.chrome.border().title_text().is_some() {
             height = height.saturating_add(1);
         }

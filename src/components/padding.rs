@@ -25,6 +25,14 @@ impl Insets {
     pub fn horizontal(value: u16) -> Self {
         Self::new(0, value, 0, value)
     }
+
+    pub fn width(&self) -> u16 {
+        self.left.saturating_add(self.right)
+    }
+
+    pub fn height(&self) -> u16 {
+        self.top.saturating_add(self.bottom)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -66,6 +74,16 @@ impl Padding {
     pub fn with_padding(mut self, padding: Insets) -> Self {
         self.padding = padding;
         self
+    }
+
+    /// Total horizontal space consumed by padding and margin combined.
+    pub fn width_overhead(&self) -> u16 {
+        self.padding.width().saturating_add(self.margin.width())
+    }
+
+    /// Total vertical space consumed by padding and margin combined.
+    pub fn height_overhead(&self) -> u16 {
+        self.padding.height().saturating_add(self.margin.height())
     }
 }
 

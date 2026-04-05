@@ -1,6 +1,6 @@
 use ratatui::layout::Rect;
 
-use crate::traits::ComponentSize;
+use crate::traits::{ComponentSize, SizeHint};
 
 use super::{Layout, LayoutItem};
 
@@ -22,8 +22,17 @@ impl<Id: Clone + Eq + std::hash::Hash + 'static> Layout<Id> for FlowLayout {
         child_areas(area, children, *self)
     }
 
-    fn preferred_size(&self, children: &[LayoutItem<Id>]) -> ComponentSize {
-        preferred_size(children, *self)
+    fn content_size_hint(&self, children: &[LayoutItem<Id>]) -> SizeHint {
+        let gaps = self.gap_x.saturating_mul(children.len().saturating_sub(1) as u16);
+        let min_w = children.iter().map(|c| c.size_hint.min.width.max(1)).fold(0u16, u16::saturating_add).saturating_add(gaps);
+        let pref_w = children.iter().map(|c| c.size_hint.preferred.width).fold(0u16, u16::saturating_add).saturating_add(gaps);
+        let min_h = children.iter().map(|c| c.size_hint.min.height).max().unwrap_or(0);
+        let pref_h = children.iter().map(|c| c.size_hint.preferred.height).max().unwrap_or(0);
+        SizeHint::new(
+            ComponentSize::new(min_w, min_h),
+            ComponentSize::new(pref_w, pref_h),
+            None, // wrapping layout has no meaningful upper bound
+        )
     }
 
     fn as_any(&self) -> &dyn std::any::Any {
@@ -80,20 +89,6 @@ pub fn child_areas<Id: Clone>(
     }
 
     child_areas
-}
-
-pub fn preferred_size<Id>(children: &[LayoutItem<Id>], flow: FlowLayout) -> ComponentSize {
-    let mut width = 0u16;
-    let mut height = 0u16;
-    for item in children {
-        let size = item.size_hint.preferred;
-        width = width.saturating_add(size.width);
-        height = height.max(size.height);
-    }
-    if !children.is_empty() {
-        width = width.saturating_add(flow.gap_x.saturating_mul(children.len().saturating_sub(1) as u16));
-    }
-    ComponentSize::new(width, height)
 }
 
 fn resolved_width<Id>(item: &LayoutItem<Id>, available: u16) -> u16 {

@@ -1,4 +1,5 @@
 use std::hash::Hash;
+use std::time::{Duration, Instant};
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Alignment;
@@ -8,13 +9,16 @@ use ratatui::widgets::{Paragraph, Widget};
 use ratatui::Frame;
 
 use crate::components::border::{BorderPreset, BorderPropagation, BorderStyle, BorderType, ControlChrome};
+use crate::text::screen_width;
 use crate::components::padding::{inset_rect, Padding};
-use crate::system::{TooltipBehavior, TooltipTarget};
+use crate::prelude::BorderPropagation::Local;
+use crate::system::{Id as CoreId, TooltipBehavior, TooltipTarget};
 use crate::themes::{Theme, THEME_BORDER, THEME_BORDER_FOCUS, THEME_NORMAL};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentValue, EventResult, Focusable, GetValue,
     HandleEvent, Identified, Render, RenderBuffer, SetValue, SizeConstraint, ThemeBinding, ThemeOverrideSet,
-    Themed, UiRawEvent, paint_horizontal_gradient_background,
+    Themed, UiAction, UiActionPayload, UiComponentEvent, UiComponentType, UiRawEvent,
+    paint_horizontal_gradient_background,
 };
 
 #[derive(Clone, Debug)]
@@ -33,8 +37,12 @@ pub struct Label<Id: Clone + Eq + Hash + 'static> {
     chrome: ControlChrome<Id>,
     size_constraint: SizeConstraint,
     focused: bool,
+    hovered: bool,
+    focusable: bool,
     theme_binding: ThemeBinding,
     overrides: ThemeOverrideSet,
+    pending_actions: Vec<UiAction>,
+    last_left_click: Option<Instant>,
     tooltip: TooltipBehavior,
 }
 
@@ -58,8 +66,12 @@ impl<Id: Clone + Eq + Hash + 'static> Label<Id> {
             .with_theme_prefix("system.label.border"),
             size_constraint: SizeConstraint::default(),
             focused: false,
+            hovered: false,
+            focusable: false,
             theme_binding: ThemeBinding::default(),
             overrides: ThemeOverrideSet::default(),
+            pending_actions: Vec::new(),
+            last_left_click: None,
             tooltip: TooltipBehavior::default(),
         }
     }
@@ -78,6 +90,10 @@ impl<Id: Clone + Eq + Hash + 'static> Label<Id> {
     pub fn with_text(mut self, text: impl Into<String>) -> Self {
         self.state.text = text.into();
         self
+    }
+
+    pub fn with_no_border(self) -> Self {
+        self.with_border_type(BorderType::None, Local)
     }
 
     pub fn with_tooltip(mut self, text: impl Into<String>) -> Self {
@@ -123,6 +139,11 @@ impl<Id: Clone + Eq + Hash + 'static> Label<Id> {
 
     pub fn with_wrap(mut self, wrap: bool) -> Self {
         self.state.wrap = wrap;
+        self
+    }
+
+    pub fn with_focusable(mut self, focusable: bool) -> Self {
+        self.focusable = focusable;
         self
     }
 
@@ -180,6 +201,7 @@ pub fn draw_label_buffer(
         if inner.width == 0 || inner.height == 0 {
             return;
         }
+        fill_rect(buf, inner, state.text_style);
         let p = Paragraph::new(state.text.clone())
             .style(state.text_style)
             .alignment(state.alignment);
@@ -193,6 +215,7 @@ pub fn draw_label_buffer(
         if inner.width == 0 || inner.height == 0 {
             return;
         }
+        fill_rect(buf, inner, state.text_style);
         let p = Paragraph::new(state.text.clone())
             .style(state.text_style)
             .alignment(state.alignment);
@@ -226,24 +249,125 @@ impl<Id: Clone + Eq + Hash + 'static> Themed for Label<Id> {
     }
 }
 
-impl<Id: Clone + Eq + Hash + 'static> Focusable for Label<Id> {
+impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> Focusable for Label<Id> {
     fn set_focused(&mut self, focused: bool) {
+        if self.focused == focused {
+            return;
+        }
         self.focused = focused;
+        self.pending_actions.push(UiAction::ComponentEvent {
+            component: UiComponentType::Label,
+            id: self.id.clone().into(),
+            event: if focused {
+                UiComponentEvent::Focused
+            } else {
+                UiComponentEvent::Blurred
+            },
+            payload: UiActionPayload::default().with_text(self.state.text.clone()),
+        });
     }
 
     fn can_focus(&self) -> bool {
-        false
+        self.focusable
     }
 }
 
-impl<Id: Clone + Eq + Hash + 'static> HandleEvent for Label<Id> {
+fn fill_rect(buf: &mut Buffer, area: ratatui::layout::Rect, style: Style) {
+    for y in area.y..area.y.saturating_add(area.height) {
+        for x in area.x..area.x.saturating_add(area.width) {
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                cell.set_symbol(" ");
+                cell.set_style(style);
+            }
+        }
+    }
+}
+
+impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for Label<Id> {
     fn handle_event(
         &mut self,
-        _area: ratatui::layout::Rect,
-        _event: UiRawEvent,
-        _bus: &mut EventBus,
+        area: ratatui::layout::Rect,
+        event: UiRawEvent,
+        bus: &mut EventBus,
     ) -> EventResult {
-        EventResult::Bubble
+        match event {
+            UiRawEvent::Activate => {
+                if self.focused {
+                    bus.publish(UiAction::ComponentEvent {
+                        component: UiComponentType::Label,
+                        id: self.id.clone().into(),
+                        event: UiComponentEvent::Clicked,
+                        payload: UiActionPayload::default().with_text(self.state.text.clone()),
+                    });
+                    EventResult::Handled
+                } else {
+                    EventResult::Bubble
+                }
+            }
+            UiRawEvent::MouseDown { column, row } => {
+                if self.handles_pointer(area, column, row) {
+                    let now = Instant::now();
+                    bus.publish(UiAction::ComponentEvent {
+                        component: UiComponentType::Label,
+                        id: self.id.clone().into(),
+                        event: UiComponentEvent::Clicked,
+                        payload: UiActionPayload::default().with_text(self.state.text.clone()),
+                    });
+                    if self
+                        .last_left_click
+                        .is_some_and(|last| now.duration_since(last) <= Duration::from_millis(500))
+                    {
+                        bus.publish(UiAction::ComponentEvent {
+                            component: UiComponentType::Label,
+                            id: self.id.clone().into(),
+                            event: UiComponentEvent::DoubleClicked,
+                            payload: UiActionPayload::default().with_text(self.state.text.clone()),
+                        });
+                        self.last_left_click = None;
+                    } else {
+                        self.last_left_click = Some(now);
+                    }
+                    EventResult::Handled
+                } else {
+                    EventResult::Bubble
+                }
+            }
+            UiRawEvent::MouseDownRight { column, row } => {
+                if self.handles_pointer(area, column, row) {
+                    bus.publish(UiAction::ComponentEvent {
+                        component: UiComponentType::Label,
+                        id: self.id.clone().into(),
+                        event: UiComponentEvent::RightClicked,
+                        payload: UiActionPayload::default().with_text(self.state.text.clone()),
+                    });
+                    EventResult::Handled
+                } else {
+                    EventResult::Bubble
+                }
+            }
+            UiRawEvent::MouseMove { column, row } => {
+                let next_hovered = self.handles_pointer(area, column, row);
+                if !self.hovered && next_hovered {
+                    bus.publish(UiAction::ComponentEvent {
+                        component: UiComponentType::Label,
+                        id: self.id.clone().into(),
+                        event: UiComponentEvent::Hovered,
+                        payload: UiActionPayload::default().with_text(self.state.text.clone()),
+                    });
+                }
+                self.hovered = next_hovered;
+                if self.hovered {
+                    EventResult::Handled
+                } else {
+                    EventResult::Bubble
+                }
+            }
+            _ => EventResult::Bubble,
+        }
+    }
+
+    fn drain_actions(&mut self) -> Vec<UiAction> {
+        std::mem::take(&mut self.pending_actions)
     }
 }
 
@@ -302,33 +426,23 @@ fn size_hint(&self) -> crate::traits::SizeHint {
         } else {
             1u16
         };
-        let text_width = self.state.text.chars().count().min(u16::MAX as usize) as u16;
-        let title_width = self
-            .chrome
-            .border()
-            .title_text()
-            .unwrap_or("")
-            .chars()
-            .count()
-            .min(u16::MAX as usize) as u16;
+        let text_width = screen_width(&self.state.text).min(u16::MAX as usize) as u16;
+        let title_width = screen_width(
+            self.chrome
+                .border()
+                .title_text()
+                .unwrap_or(""),
+        )
+        .min(u16::MAX as usize) as u16;
         let mut width = text_width.max(title_width);
         let mut height = text_lines;
 
         width = width
-            .saturating_add(self.state.padding.padding.left)
-            .saturating_add(self.state.padding.padding.right)
-            .saturating_add(self.state.padding.margin.left)
-            .saturating_add(self.state.padding.margin.right);
+            .saturating_add(self.state.padding.width_overhead())
+            .saturating_add(self.chrome.visual().width_overhead());
         height = height
-            .saturating_add(self.state.padding.padding.top)
-            .saturating_add(self.state.padding.padding.bottom)
-            .saturating_add(self.state.padding.margin.top)
-            .saturating_add(self.state.padding.margin.bottom);
-
-        if self.chrome.visual().has_border() {
-            width = width.saturating_add(2);
-            height = height.saturating_add(2);
-        }
+            .saturating_add(self.state.padding.height_overhead())
+            .saturating_add(self.chrome.visual().height_overhead());
 
         self.size_constraint
             .apply_to(ComponentSize::new(width.max(1), height.max(1)))

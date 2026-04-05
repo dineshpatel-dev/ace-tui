@@ -17,11 +17,12 @@ use crate::components::popup_list::{
     PopupListRenderInfo, PopupListStyle,
 };
 use crate::system::{EventBus, Id as CoreId};
+use crate::text::{clip_to_width, screen_width};
 use crate::themes::{Theme, ThemeScope, THEME_NORMAL, THEME_PRIMARY};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, GetValue, HandleEvent,
     Identified, Render, SetValue, SizeConstraint, SizeHint, ThemeBinding, Themed, UiAction,
-    UiRawEvent,
+    UiActionPayload, UiComponentEvent, UiComponentType, UiRawEvent,
 };
 
 #[derive(Clone, Debug)]
@@ -237,6 +238,10 @@ impl<Id: Clone + Eq + Hash + 'static> DropDownMenu<Id> {
     pub fn with_height(mut self, height: u16) -> Self {
         self.size_constraint = self.size_constraint.with_height(height);
         self
+    }
+
+    pub fn with_no_border(self) -> Self {
+        self.with_border_type(BorderType::None, BorderPropagation::Local)
     }
 
     pub fn with_border_type(
@@ -570,11 +575,14 @@ impl<Id: Clone + Eq + Hash + 'static> DropDownMenu<Id> {
         let path = self.path_to_item(level, index);
         update_item_selection(&mut self.state.items, &path);
         self.state.selected_key = Some(item.key.clone());
-        bus.publish(UiAction::MenuItemSelected {
+        bus.publish(UiAction::ComponentEvent {
+            component: UiComponentType::Menu,
             id: self.id.clone().into(),
-            index,
-            item_key: item.key.clone(),
-            item_value: item.value.clone(),
+            event: UiComponentEvent::Select,
+            payload: UiActionPayload::default()
+                .with_index(index)
+                .with_key(item.key.clone())
+                .with_value(item.value.clone()),
         });
         self.close_with_bus(bus);
         true
@@ -592,8 +600,11 @@ impl<Id: Clone + Eq + Hash + 'static> DropDownMenu<Id> {
     {
         if self.state.is_open {
             self.close_menu();
-            bus.publish(UiAction::PopupClosed {
+            bus.publish(UiAction::ComponentEvent {
+                component: UiComponentType::Popup,
                 id: self.id.clone().into(),
+                event: UiComponentEvent::Closed,
+                payload: UiActionPayload::default(),
             });
         }
     }
@@ -649,11 +660,14 @@ impl<Id: Clone + Eq + Hash + 'static> DropDownMenu<Id> {
                         self.submenu_close_deadline =
                             Some((level, Instant::now() + self.submenu_close_delay(theme)));
                     }
-                    bus.publish(UiAction::PopupHighlightChanged {
+                    bus.publish(UiAction::ComponentEvent {
+                        component: UiComponentType::Popup,
                         id: self.id.clone().into(),
-                        index,
-                        item_key: item.key.clone(),
-                        item_value: item.value.clone(),
+                        event: UiComponentEvent::HighlightChanged,
+                        payload: UiActionPayload::default()
+                            .with_index(index)
+                            .with_key(item.key.clone())
+                            .with_value(item.value.clone()),
                     });
                 }
                 return Some(EventResult::Handled);
@@ -880,8 +894,8 @@ impl<Id: Clone + Eq + Hash + 'static> Render for DropDownMenu<Id> {
             let icon = resolved.icon_glyph(&theme);
             let reserved = if icon.is_empty() { 0 } else { 2 };
             let text_width = info.trigger_content.width.saturating_sub(reserved) as usize;
-            let clipped: String = resolved.state.text.chars().take(text_width).collect();
-            let mut spans = vec![Span::styled(format!("{clipped:<text_width$}"), trigger_style)];
+            let clipped = clip_to_width(&resolved.state.text, text_width);
+            let mut spans = vec![Span::styled(format!("{}{}", clipped, " ".repeat(text_width.saturating_sub(screen_width(&clipped)))), trigger_style)];
             if !icon.is_empty() {
                 spans.push(Span::styled(" ", trigger_style));
                 spans.push(Span::styled(icon, icon_style));
@@ -952,23 +966,23 @@ impl<Id: Clone + Eq + Hash + 'static> Render for DropDownMenu<Id> {
                     let marker_reserved = if marker.is_empty() {
                         0
                     } else {
-                        marker.chars().count() + 1
+                        screen_width(&marker) + 1
                     };
                     let accelerator_reserved = if accelerator.is_empty() {
                         0
                     } else {
-                        accelerator.chars().count() + 2
+                        screen_width(&accelerator) + 2
                     };
                     let submenu_reserved = if submenu.is_empty() { 0 } else { 2 };
                     let reserved = marker_reserved + accelerator_reserved + submenu_reserved;
                     let text_width = row_w.saturating_sub(reserved);
-                    let clipped: String = item.value.chars().take(text_width).collect();
+                    let clipped = clip_to_width(&item.value, text_width);
                     let mut spans = Vec::new();
                     if !marker.is_empty() {
                         spans.push(Span::styled(marker, style));
                         spans.push(Span::styled(" ".to_string(), style));
                     }
-                    spans.push(Span::styled(format!("{clipped:<text_width$}"), style));
+                    spans.push(Span::styled(format!("{}{}", clipped, " ".repeat(text_width.saturating_sub(screen_width(&clipped)))), style));
                     if !accelerator.is_empty() {
                         spans.push(Span::styled("  ".to_string(), style));
                         spans.push(Span::styled(accelerator, style));
@@ -986,7 +1000,7 @@ impl<Id: Clone + Eq + Hash + 'static> Render for DropDownMenu<Id> {
 
 impl<Id: Clone + Eq + Hash + 'static> Component for DropDownMenu<Id> {
     fn size_hint(&self) -> SizeHint {
-        let text_width = self.state.text.chars().count() as u16;
+        let text_width = screen_width(&self.state.text).min(u16::MAX as usize) as u16;
         let width = text_width
             .saturating_add(if self.state.show_chevron { 2 } else { 0 })
             .saturating_add(self.state.padding.padding.left)
@@ -1036,7 +1050,7 @@ fn popup_width(items: &[DropDownMenuItem], submenu_glyph: &str) -> u16 {
                     .accelerator
                     .map(|_| 3u16)
                     .unwrap_or(0);
-                item.value.chars().count() as u16
+                screen_width(&item.value).min(u16::MAX as usize) as u16
                     + marker_extra
                     + accel_extra
                     + if item.has_submenu() { glyph_extra } else { 0 }

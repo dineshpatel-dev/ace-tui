@@ -10,7 +10,7 @@ use ratatui::widgets::{Paragraph, Widget};
 use ratatui::Frame;
 
 use crate::components::border::{
-    BorderPreset, BorderPropagation, BorderStyle, BorderType, ComponentBorder, ControlChrome,
+    BorderPropagation, BorderStyle, BorderType, ComponentBorder, ControlChrome,
 };
 use crate::components::padding::{inset_rect, Padding};
 use crate::system::{EventBus, Id as CoreId, TooltipBehavior, TooltipTarget};
@@ -18,6 +18,7 @@ use crate::themes::{
     Theme, THEME_BORDER, THEME_BORDER_FOCUS,
     THEME_PRIMARY,
 };
+use crate::text::screen_width;
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentValue, EventResult, Focusable, GetValue,
     HandleEvent, Identified, Render, RenderBuffer, SetValue, SizeConstraint, SizeHint,
@@ -66,7 +67,7 @@ impl<Id: Clone + Eq + Hash + 'static> Input<Id> {
                 cursor_style: Style::default().add_modifier(Modifier::REVERSED),
                 padding: Padding::default(),
             },
-            chrome: ControlChrome::from_style(BorderStyle::from_preset(BorderPreset::Rounded))
+            chrome: ControlChrome::from_style(BorderStyle::new())
                 .with_theme_prefix("system.input.border"),
             size_constraint: SizeConstraint::default(),
             focused: false,
@@ -180,6 +181,10 @@ impl<Id: Clone + Eq + Hash + 'static> Input<Id> {
     pub fn with_border(mut self, border: BorderStyle) -> Self {
         self.chrome.set_visual(border);
         self
+    }
+
+    pub fn with_no_border(self) -> Self {
+        self.with_border_type(BorderType::None, BorderPropagation::Local)
     }
 
     pub fn with_border_type(
@@ -483,38 +488,22 @@ impl<Id: Clone + Eq + Hash + 'static> Component for Input<Id> {
     fn size_hint(&self) -> SizeHint {
         let theme = self.theme_binding.resolve(&Theme::default());
         let border = self.chrome.resolved_visual(&theme, false, false);
-        let content_width = self
-            .state
-            .text
-            .chars()
-            .count()
-            .max(self.state.placeholder.chars().count())
+        let content_width = screen_width(&self.state.text)
+            .max(screen_width(&self.state.placeholder))
             .min(u16::MAX as usize) as u16;
         let preferred_width = content_width
-            .saturating_add(self.state.padding.padding.left)
-            .saturating_add(self.state.padding.padding.right)
-            .saturating_add(self.state.padding.margin.left)
-            .saturating_add(self.state.padding.margin.right)
-            .max(8);
+            .saturating_add(self.state.padding.width_overhead())
+            .max(8)
+            .saturating_add(border.width_overhead());
         let preferred_height = 1u16
-            .saturating_add(self.state.padding.padding.top)
-            .saturating_add(self.state.padding.padding.bottom)
-            .saturating_add(self.state.padding.margin.top)
-            .saturating_add(self.state.padding.margin.bottom);
+            .saturating_add(self.state.padding.height_overhead())
+            .saturating_add(border.height_overhead());
+        let preferred = self.size_constraint.apply_to(ComponentSize::new(preferred_width, preferred_height));
 
-        let mut preferred = ComponentSize::new(preferred_width, preferred_height);
-        if border.has_border() {
-            preferred.width = preferred.width.saturating_add(2);
-            preferred.height = preferred.height.saturating_add(2);
-        }
-        preferred = self.size_constraint.apply_to(preferred);
-
-        let mut min = ComponentSize::new(8, 1);
-        if border.has_border() {
-            min.width = min.width.saturating_add(2);
-            min.height = min.height.saturating_add(2);
-        }
-        min = self.size_constraint.apply_to(min);
+        let min = self.size_constraint.apply_to(ComponentSize::new(
+            8u16.saturating_add(border.width_overhead()),
+            1u16.saturating_add(border.height_overhead()),
+        ));
 
         SizeHint::new(min, preferred, None)
     }

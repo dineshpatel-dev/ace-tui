@@ -3,10 +3,12 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::Frame;
 
 use crate::system::{EventBus, Id as CoreId};
+use crate::text::screen_width;
 use crate::themes::{Theme, THEME_BORDER, THEME_BORDER_FOCUS, THEME_NORMAL, THEME_PRIMARY};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent, Identified,
-    Render, SizeHint, ThemeBinding, Themed, UiAction, UiRawEvent,
+    Render, SizeHint, ThemeBinding, Themed, UiAction, UiActionPayload, UiComponentEvent,
+    UiComponentType, UiRawEvent,
 };
 
 // ---------------------------------------------------------------------------
@@ -28,6 +30,16 @@ const RAISED_INACTIVE_FG: Color = Color::Rgb(100, 105, 135);
 const RAISED_HOVER_FG:    Color = Color::Rgb(185, 190, 220);
 const RAISED_CLOSE_FG:    Color = Color::Rgb(100, 105, 135);
 
+// ---------------------------------------------------------------------------
+// Underline style palette — transparent bg; accent underline marks active tab.
+// ---------------------------------------------------------------------------
+const UL_ACTIVE_FG:   Color = Color::White;
+const UL_INACTIVE_FG: Color = Color::Rgb(90, 95, 120);
+const UL_HOVER_FG:    Color = Color::Rgb(200, 205, 230);
+const UL_ACCENT:      Color = Color::Rgb(80, 160, 255);
+const UL_DIM_LINE:    Color = Color::Rgb(40, 45, 70);
+const UL_CLOSE_FG:    Color = Color::Rgb(90, 95, 120);
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum TabBandStyle {
     #[default]
@@ -36,6 +48,8 @@ pub enum TabBandStyle {
     Flat,
     /// Normal bg throughout; open-bottom separator gap marks the active tab.
     Raised,
+    /// Transparent bg; padded tab text; full-width accent line under active tab.
+    Underline,
 }
 
 #[derive(Clone, Debug)]
@@ -47,7 +61,7 @@ pub struct TabEntry {
 
 impl TabEntry {
     fn label_width(&self) -> u16 {
-        let base = self.name.chars().count() as u16 + 2; // " name "
+        let base = screen_width(&self.name).min(u16::MAX as usize) as u16 + 2; // " name "
         if self.closable { base + 2 } else { base }      // " name ×" extra " ×"
     }
 }
@@ -169,15 +183,21 @@ impl TabBand {
         let mut show_right = false;
 
         for (i, tab) in self.tabs.iter().enumerate().skip(self.scroll_offset) {
-            // For Raised, non-closable tabs get one extra space before the │ divider.
+            // Raised: non-closable tabs get one extra trailing space before │.
+            // Underline: all tabs get 2 extra chars (one extra leading, one extra trailing).
             let w = tab.label_width()
-                + if self.style == TabBandStyle::Raised && !tab.closable { 1 } else { 0 };
+                + if self.style == TabBandStyle::Raised && !tab.closable { 1 }
+                  else if self.style == TabBandStyle::Underline { 2 }
+                  else { 0 };
             if x.saturating_add(w) > max_x {
                 show_right = true;
                 break;
             }
+            let name_len = screen_width(&tab.name).min(u16::MAX as usize) as u16;
             let close_x = if tab.closable {
-                Some(x + tab.name.chars().count() as u16 + 2)
+                // Underline: 2 leading spaces + name + 1 space → close at x+name+3
+                // Others:    1 leading space  + name + 1 space → close at x+name+2
+                Some(x + name_len + if self.style == TabBandStyle::Underline { 3 } else { 2 })
             } else {
                 None
             };
@@ -244,17 +264,19 @@ impl Render for TabBand {
         let layout = self.compute_layout(tab_row_area);
 
         match self.style {
-            TabBandStyle::Line   => self.render_line_style(frame, tab_row_area, &layout, &theme),
-            TabBandStyle::Flat   => self.render_flat_style(frame, tab_row_area, &layout),
-            TabBandStyle::Raised => self.render_raised_tabs(frame, tab_row_area, &layout, &theme),
+            TabBandStyle::Line      => self.render_line_style(frame, tab_row_area, &layout, &theme),
+            TabBandStyle::Flat      => self.render_flat_style(frame, tab_row_area, &layout),
+            TabBandStyle::Raised    => self.render_raised_tabs(frame, tab_row_area, &layout, &theme),
+            TabBandStyle::Underline => self.render_underline_tabs(frame, tab_row_area, &layout),
         }
 
         if self.show_separator && area.height >= 2 {
             let sep_area = Rect::new(area.x, area.y + 1, area.width, 1);
             match self.style {
-                TabBandStyle::Flat   => self.render_flat_separator(frame, sep_area),
-                TabBandStyle::Raised => self.render_open_separator(frame, sep_area, &layout, &theme),
-                _                    => self.render_separator(frame, sep_area, &theme),
+                TabBandStyle::Flat      => self.render_flat_separator(frame, sep_area),
+                TabBandStyle::Raised    => self.render_open_separator(frame, sep_area, &layout, &theme),
+                TabBandStyle::Underline => self.render_underline_separator(frame, sep_area, &layout),
+                _                       => self.render_separator(frame, sep_area, &theme),
             }
         }
     }
@@ -290,7 +312,7 @@ impl TabBand {
         let buf = frame.buffer_mut();
         let label = format!(" {}", name);
         buf.set_string(item.x_start, area.y, &label, tab_style);
-        let after_label = item.x_start + label.chars().count() as u16;
+        let after_label = item.x_start + screen_width(&label).min(u16::MAX as usize) as u16;
         if let Some(cx) = close_x {
             buf.set_string(after_label, area.y, " ", tab_style);
             buf.set_string(cx, area.y, "\u{00D7}", if is_active { close_style } else { close_style });
@@ -481,6 +503,73 @@ impl TabBand {
         }
     }
 
+    // -----------------------------------------------------------------------
+    // Underline style — transparent bg; padded labels; accent ─ under active.
+    // -----------------------------------------------------------------------
+    fn render_underline_tabs(&self, frame: &mut Frame<'_>, area: Rect, layout: &TabLayout) {
+        let buf = frame.buffer_mut();
+
+        let arrow_on  = Style::default().fg(UL_HOVER_FG);
+        let arrow_off = Style::default().fg(UL_INACTIVE_FG);
+
+        if layout.show_left {
+            buf.set_string(layout.left_x, area.y, "\u{2039} ",
+                if self.hovered_left { arrow_on } else { arrow_off });
+        }
+        if layout.show_right {
+            buf.set_string(layout.right_x, area.y, " \u{203A}",
+                if self.hovered_right { arrow_on } else { arrow_off });
+        }
+
+        for item in &layout.items {
+            let tab = &self.tabs[item.tab_index];
+            let is_active  = item.tab_index == self.active_index;
+            let is_hovered = self.hovered_index == Some(item.tab_index);
+
+            let fg = if is_active { UL_ACTIVE_FG }
+                else if is_hovered { UL_HOVER_FG }
+                else { UL_INACTIVE_FG };
+            let mut sty = Style::default().fg(fg);
+            if is_active { sty = sty.add_modifier(Modifier::BOLD); }
+
+            // Leading double-space + name
+            let label = format!("  {}", tab.name);
+            buf.set_string(item.x_start, area.y, &label, sty);
+            let after_name = item.x_start + screen_width(&label).min(u16::MAX as usize) as u16;
+
+            if let Some(cx) = item.close_x {
+                buf.set_string(after_name, area.y, " ", sty);
+                let c_sty = if self.hovered_close == Some(item.tab_index) {
+                    Style::default().fg(Color::LightRed)
+                } else {
+                    Style::default().fg(UL_CLOSE_FG)
+                };
+                buf.set_string(cx, area.y, "\u{00D7}", c_sty);
+                buf.set_string(cx + 1, area.y, " ", sty);
+            } else {
+                // Two trailing spaces
+                buf.set_string(after_name, area.y, "  ", sty);
+            }
+        }
+    }
+
+    fn render_underline_separator(&self, frame: &mut Frame<'_>, area: Rect, layout: &TabLayout) {
+        let buf = frame.buffer_mut();
+        let active_item = layout.items.iter().find(|i| i.tab_index == self.active_index);
+        for x in area.x..area.x.saturating_add(area.width) {
+            let sty = if let Some(active) = active_item {
+                if x >= active.x_start && x < active.x_end {
+                    Style::default().fg(UL_ACCENT)
+                } else {
+                    Style::default().fg(UL_DIM_LINE)
+                }
+            } else {
+                Style::default().fg(UL_DIM_LINE)
+            };
+            buf.set_string(x, area.y, "\u{2500}", sty);
+        }
+    }
+
     fn render_separator(&self, frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
         let sty = Style::default().fg(self.border_fg(theme));
         let buf = frame.buffer_mut();
@@ -540,16 +629,24 @@ impl HandleEvent for TabBand {
                     if column >= item.x_start && column < item.x_end {
                         if let Some(cx) = item.close_x {
                             if column == cx {
-                                bus.publish(UiAction::TabCloseRequested {
+                                bus.publish(UiAction::ComponentEvent {
                                     id: self.id.clone(),
-                                    tab_id: self.tabs[item.tab_index].id.clone(),
+                                    component: UiComponentType::TabBand,
+                                    event: UiComponentEvent::CloseRequested,
+                                    payload: UiActionPayload::default()
+                                        .with_item_id(self.tabs[item.tab_index].id.clone()),
                                 });
                                 return EventResult::Handled;
                             }
                         }
                         let tab_id = self.tabs[item.tab_index].id.clone();
                         self.active_index = item.tab_index;
-                        bus.publish(UiAction::TabSelected { id: self.id.clone(), tab_id });
+                        bus.publish(UiAction::ComponentEvent {
+                            id: self.id.clone(),
+                            component: UiComponentType::TabBand,
+                            event: UiComponentEvent::Selected,
+                            payload: UiActionPayload::default().with_item_id(tab_id),
+                        });
                         return EventResult::Handled;
                     }
                 }
@@ -562,14 +659,24 @@ impl HandleEvent for TabBand {
                         self.active_index -= 1;
                         self.ensure_active_visible(area.width);
                         let tab_id = self.tabs[self.active_index].id.clone();
-                        bus.publish(UiAction::TabSelected { id: self.id.clone(), tab_id });
+                        bus.publish(UiAction::ComponentEvent {
+                            id: self.id.clone(),
+                            component: UiComponentType::TabBand,
+                            event: UiComponentEvent::Selected,
+                            payload: UiActionPayload::default().with_item_id(tab_id),
+                        });
                         EventResult::Handled
                     }
                     KeyCode::Right if self.active_index + 1 < self.tabs.len() => {
                         self.active_index += 1;
                         self.ensure_active_visible(area.width);
                         let tab_id = self.tabs[self.active_index].id.clone();
-                        bus.publish(UiAction::TabSelected { id: self.id.clone(), tab_id });
+                        bus.publish(UiAction::ComponentEvent {
+                            id: self.id.clone(),
+                            component: UiComponentType::TabBand,
+                            event: UiComponentEvent::Selected,
+                            payload: UiActionPayload::default().with_item_id(tab_id),
+                        });
                         EventResult::Handled
                     }
                     _ => EventResult::Bubble,

@@ -7,7 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
-use crate::components::border::{BorderStyle, ControlChrome};
+use crate::components::border::{BorderStyle, BorderType, ControlChrome};
 use crate::components::scroll_pane::{
     build_scroll_action, build_scroll_action_step, drag_scroll_to_offset, draw_scroll_pane, scroll_action_offset,
     scroll_arrow_hit, scroll_corner_hit, scroll_track_hit, start_scroll_drag,
@@ -74,6 +74,12 @@ impl<Id: Clone + Eq + Hash + 'static> ColorGrid<Id> {
 
     pub fn with_columns(mut self, columns: usize) -> Self {
         self.columns = columns.max(1);
+        self
+    }
+
+    pub fn with_no_border(mut self) -> Self {
+        self.chrome
+            .set_visual(self.chrome.visual().clone().with_border_type(BorderType::None));
         self
     }
 

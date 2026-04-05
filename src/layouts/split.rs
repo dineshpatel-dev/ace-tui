@@ -7,7 +7,7 @@ use ratatui::layout::Rect;
 
 use crate::layouts::Layout;
 use crate::themes::Theme;
-use crate::traits::{ComponentSize, WidgetNode};
+use crate::traits::{ComponentSize, SizeHint, WidgetNode};
 
 use super::LayoutItem;
 
@@ -441,49 +441,35 @@ impl<Id: Clone + Eq + Hash + 'static> Layout<Id> for SplitLayout<Id> {
             .collect()
     }
 
-    fn preferred_size(&self, children: &[LayoutItem<Id>]) -> ComponentSize {
+    fn content_size_hint(&self, children: &[LayoutItem<Id>]) -> SizeHint {
         if children.is_empty() {
-            return ComponentSize::new(1, 1);
+            let s = ComponentSize::new(1, 1);
+            return SizeHint::new(s, s, None);
         }
-
+        let dividers: u16 = children.len().saturating_sub(1).try_into().unwrap_or(u16::MAX);
+        let gap = dividers.saturating_mul(Self::DIVIDER_GAP);
         match self.direction {
-            SplitDirection::Horizontal => ComponentSize::new(
-                children
-                    .iter()
-                    .map(|child| child.size_hint.preferred.width)
-                    .fold(0u16, u16::saturating_add)
-                    .saturating_add(
-                        children
-                            .len()
-                            .saturating_sub(1)
-                            .try_into()
-                            .unwrap_or(u16::MAX)
-                            .saturating_mul(Self::DIVIDER_GAP),
-                    ),
-                children
-                    .iter()
-                    .map(|child| child.size_hint.preferred.height)
-                    .max()
-                    .unwrap_or(1),
+            SplitDirection::Horizontal => SizeHint::new(
+                ComponentSize::new(
+                    children.iter().map(|c| c.size_hint.min.width.max(1)).fold(0u16, u16::saturating_add).saturating_add(gap),
+                    children.iter().map(|c| c.size_hint.min.height).max().unwrap_or(1),
+                ),
+                ComponentSize::new(
+                    children.iter().map(|c| c.size_hint.preferred.width).fold(0u16, u16::saturating_add).saturating_add(gap),
+                    children.iter().map(|c| c.size_hint.preferred.height).max().unwrap_or(1),
+                ),
+                None,
             ),
-            SplitDirection::Vertical => ComponentSize::new(
-                children
-                    .iter()
-                    .map(|child| child.size_hint.preferred.width)
-                    .max()
-                    .unwrap_or(1),
-                children
-                    .iter()
-                    .map(|child| child.size_hint.preferred.height)
-                    .fold(0u16, u16::saturating_add)
-                    .saturating_add(
-                        children
-                            .len()
-                            .saturating_sub(1)
-                            .try_into()
-                            .unwrap_or(u16::MAX)
-                            .saturating_mul(Self::DIVIDER_GAP),
-                    ),
+            SplitDirection::Vertical => SizeHint::new(
+                ComponentSize::new(
+                    children.iter().map(|c| c.size_hint.min.width).max().unwrap_or(1),
+                    children.iter().map(|c| c.size_hint.min.height.max(1)).fold(0u16, u16::saturating_add).saturating_add(gap),
+                ),
+                ComponentSize::new(
+                    children.iter().map(|c| c.size_hint.preferred.width).max().unwrap_or(1),
+                    children.iter().map(|c| c.size_hint.preferred.height).fold(0u16, u16::saturating_add).saturating_add(gap),
+                ),
+                None,
             ),
         }
     }

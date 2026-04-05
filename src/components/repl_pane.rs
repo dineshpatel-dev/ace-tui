@@ -521,7 +521,7 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> Render for ReplPane<Id> {
             .fg(Color::DarkGray)
             .bg(normal.bg)
             .add_modifier(Modifier::DIM);
-        let child_ctx = ComponentContext::new(theme);
+        let child_ctx = ctx.clone().with_theme(theme);
 
         for (idx, rect) in self.layout_entries(area) {
             match &self.entries[idx] {

@@ -663,11 +663,11 @@ impl Default for Theme {
         );
         theme.set(
             THEME_SECONDARY,
-            ThemeValue::FgBg(FgBg::new(Color::White, Color::DarkGray)),
+            ThemeValue::FgBg(FgBg::new(Color::White, Color::Blue)),
         );
         theme.set(
             THEME_SECONDARY_FOCUS,
-            ThemeValue::FgBg(FgBg::new(Color::White, Color::Gray)),
+            ThemeValue::FgBg(FgBg::new(Color::Yellow, Color::Blue)),
         );
         theme.set(THEME_INFO, ThemeValue::FgBg(FgBg::new(Color::White, Color::Cyan)));
         theme.set(
@@ -715,6 +715,70 @@ impl Default for Theme {
         );
         theme.set(
             "system.button.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.input.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.label.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.checkbox.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.radio.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.toggle.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.select.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.list.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.tree.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.table.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.line.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.progress.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.chip.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.colorgrid.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.scrollview.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.menu.border.type",
+            ThemeValue::Text("none".to_string()),
+        );
+        theme.set(
+            "system.accordion.border.type",
             ThemeValue::Text("none".to_string()),
         );
         theme.set(
@@ -836,10 +900,6 @@ impl Default for Theme {
         theme.set("system.menu.dropdown.border.default.fg", ThemeValue::Color(Color::Rgb(100, 100, 160)));
         theme.set("system.menu.dropdown.border.default.bg", ThemeValue::Color(Color::Rgb(22, 22, 38)));
         theme.set(
-            "system.menu.border.type",
-            ThemeValue::Text("rounded".to_string()),
-        );
-        theme.set(
             "system.menu.dropdown.border.type",
             ThemeValue::Text("rounded".to_string()),
         );
@@ -912,7 +972,10 @@ impl Default for Theme {
             ThemeValue::Modifier(Modifier::UNDERLINED),
         );
         theme.set(THEME_BORDER_TYPE, ThemeValue::Text("rounded".to_string()));
-        theme.set_alias(THEME_PANE_BORDER_TYPE, THEME_BORDER_TYPE);
+        theme.set(
+            THEME_PANE_BORDER_TYPE,
+            ThemeValue::Text("none".to_string()),
+        );
         theme.set(
             THEME_SCROLLBAR_VERTICAL_TRACKER,
             ThemeValue::Text("\u{2591}".to_string()),

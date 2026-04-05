@@ -23,6 +23,7 @@ use crate::components::scroll_pane::{
 };
 use crate::components::padding::{inset_rect, Padding};
 use crate::system::{EventBus, Id as CoreId, TooltipTarget};
+use crate::text::{clip_to_width, screen_width};
 use crate::themes::{
     Theme, THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_TYPE, THEME_NORMAL, THEME_PRIMARY,
     THEME_TABLE_FILTER_ACTIVE, THEME_TABLE_FILTER_INACTIVE,
@@ -404,6 +405,10 @@ impl<Id: Clone + Eq + Hash + 'static> TableView<Id> {
         self.chrome
             .set_visual(self.chrome.visual().clone().with_style(border_style));
         self
+    }
+
+    pub fn with_no_border(self) -> Self {
+        self.with_border_type(BorderType::None, BorderPropagation::Local)
     }
 
     pub fn with_border_type(
@@ -1445,32 +1450,22 @@ impl<Id: Clone + Eq + Hash + 'static> Component for TableView<Id> {
             .sum::<usize>()
             .min(u16::MAX as usize) as u16
             + 1;
-        let has_border = self.chrome.visual().has_border();
-        let border_extra = if has_border { 2 } else { 0 };
-        let min_height = if has_border { 3 } else { 1 };
+        let border = self.chrome.visual();
+        let min_height = 1u16.saturating_add(border.height_overhead());
         let preferred = self.size_constraint.apply_to(ComponentSize::new(
             content_width
-                .saturating_add(self.state.padding.padding.left)
-                .saturating_add(self.state.padding.padding.right)
-                .saturating_add(self.state.padding.margin.left)
-                .saturating_add(self.state.padding.margin.right)
-                .saturating_add(border_extra),
+                .saturating_add(self.state.padding.width_overhead())
+                .saturating_add(border.width_overhead()),
             content_height
-                .saturating_add(self.state.padding.padding.top)
-                .saturating_add(self.state.padding.padding.bottom)
-                .saturating_add(self.state.padding.margin.top)
-                .saturating_add(self.state.padding.margin.bottom)
-                .saturating_add(border_extra)
+                .saturating_add(self.state.padding.height_overhead())
+                .saturating_add(border.height_overhead())
                 .max(min_height),
         ));
         let min = self.size_constraint.apply_to(ComponentSize::new(
             (self.state.columns.len().max(1).min(u16::MAX as usize) as u16)
-                .saturating_add(border_extra),
+                .saturating_add(border.width_overhead()),
             min_height
-                .saturating_add(self.state.padding.padding.top)
-                .saturating_add(self.state.padding.padding.bottom)
-                .saturating_add(self.state.padding.margin.top)
-                .saturating_add(self.state.padding.margin.bottom),
+                .saturating_add(self.state.padding.height_overhead()),
         ));
         SizeHint::new(min, preferred, None)
     }
@@ -1714,7 +1709,7 @@ fn render_columns(
                 local_x = local_x.saturating_add(TABLE_CHECKBOX_SLOT_WIDTH.min(cell_width));
                 let centered_start = slot_start.saturating_add(
                     TABLE_CHECKBOX_SLOT_WIDTH
-                        .saturating_sub(glyph.chars().count())
+                        .saturating_sub(screen_width(glyph))
                         / 2,
                 );
                 let _ = render_prefix_to_buffer(
@@ -1725,7 +1720,7 @@ fn render_columns(
                     centered_start,
                 );
                 if let Some(rect) =
-                    visible_cell_rect(area, x_range, cell_start.saturating_add(centered_start), glyph.chars().count())
+                    visible_cell_rect(area, x_range, cell_start.saturating_add(centered_start), screen_width(glyph))
                 {
                     *rendered_header_checkbox.borrow_mut() = Some(rect);
                 }
@@ -1736,7 +1731,7 @@ fn render_columns(
                     } else {
                         visuals.text(VIS_CHECKBOX_UNCHECKED_GLYPH).unwrap_or("\u{2610}")
                     };
-                    let glyph_width = glyph.chars().count();
+                    let glyph_width = screen_width(glyph);
                     let glyph_style = merged_prefix_style(
                         visuals.style(VIS_CHECKBOX_GLYPH_STYLE).unwrap_or_default(),
                         base_style,
@@ -1784,7 +1779,7 @@ fn render_columns(
                     } else {
                         " "
                     };
-                    let toggle_width = toggle.chars().count();
+                    let toggle_width = screen_width(toggle);
                     local_x = render_prefix_to_buffer(
                         &mut row_buffer,
                         toggle,
@@ -1802,16 +1797,15 @@ fn render_columns(
                     if row.can_expand {
                         let toggle_start = cell_start
                             .saturating_add(if state.row_checkboxes {
-                                visuals
-                                    .text(VIS_CHECKBOX_CHECKED_GLYPH)
-                                    .unwrap_or("\u{2611}")
-                                    .chars()
-                                    .count()
-                                    + 1
+                                screen_width(
+                                    visuals
+                                        .text(VIS_CHECKBOX_CHECKED_GLYPH)
+                                        .unwrap_or("\u{2611}"),
+                                ) + 1
                             } else {
                                 0
                             })
-                            .saturating_add(indent.chars().count());
+                            .saturating_add(screen_width(&indent));
                         if let Some(rect) =
                             visible_cell_rect(area, x_range, toggle_start, toggle_width)
                         {
@@ -2022,7 +2016,7 @@ fn render_filter_popup(
         SortOrder::Ascending  => "Sort: \u{2191} A\u{2192}Z   [Tab]",
         SortOrder::Descending => "Sort: \u{2193} Z\u{2192}A   [Tab]",
     };
-    let sort_text: String = sort_label.chars().take(w).collect();
+    let sort_text = clip_to_width(sort_label, w);
     frame.render_widget(
         Paragraph::new(sort_text).style(popup.text_style),
         Rect::new(content.x, content.y, content.width, 1),
@@ -2030,7 +2024,7 @@ fn render_filter_popup(
 
     // Row 1: search row
     let search_display = format!("> {}_", popup.search);
-    let search_clipped: String = search_display.chars().take(w).collect();
+    let search_clipped = clip_to_width(&search_display, w);
     frame.render_widget(
         Paragraph::new(search_clipped).style(popup.text_style.add_modifier(Modifier::BOLD)),
         Rect::new(content.x, content.y + 1, content.width, 1),
@@ -2060,7 +2054,7 @@ fn render_filter_popup(
 
         let check_glyph = if checked { &popup.checked_glyph } else { &popup.unchecked_glyph };
         let glyph_style = if is_highlighted { popup.highlight_style } else { popup.check_style };
-        let label_clipped: String = label.chars().take(w.saturating_sub(check_glyph.chars().count() + 1)).collect();
+        let label_clipped = clip_to_width(&label, w.saturating_sub(screen_width(check_glyph.as_str()) + 1));
         let line = ratatui::text::Line::from(vec![
             Span::styled(check_glyph.clone(), glyph_style),
             Span::styled(format!(" {label_clipped}"), row_style),
@@ -2093,7 +2087,7 @@ fn render_prefix_to_buffer(
         return local_x;
     }
     let visible = slice_display(text, 0, area.width as usize - local_x);
-    let width = visible.chars().count();
+    let width = screen_width(&visible);
     if width == 0 {
         return local_x;
     }
@@ -2412,11 +2406,12 @@ impl<Id: Clone + Eq + Hash + 'static> TableView<Id> {
 }
 
 fn fit_cell(s: &str, width: usize, right_aligned: bool) -> String {
-    let clipped: String = s.chars().take(width).collect();
+    let clipped = clip_to_width(s, width);
+    let pad = " ".repeat(width.saturating_sub(screen_width(&clipped)));
     if right_aligned {
-        format!("{clipped:>width$}")
+        format!("{pad}{clipped}")
     } else {
-        format!("{clipped:<width$}")
+        format!("{clipped}{pad}")
     }
 }
 
@@ -2438,8 +2433,8 @@ fn is_numeric_like(s: &str) -> bool {
 }
 
 fn compose_title_line(left: &str, right: &str, width: usize) -> String {
-    let left_len = left.chars().count();
-    let right_len = right.chars().count();
+    let left_len = screen_width(left);
+    let right_len = screen_width(right);
     if width <= left_len + 1 + right_len {
         return format!("{left} {right}");
     }

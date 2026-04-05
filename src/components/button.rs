@@ -1,4 +1,5 @@
 use std::hash::Hash;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
@@ -10,14 +11,18 @@ use ratatui::Frame;
 
 use crate::components::border::{BorderPropagation, BorderStyle, BorderType, ControlChrome};
 use crate::components::padding::{inset_rect, Padding};
-use crate::system::{EventBus, Id as CoreId, TooltipBehavior, TooltipTarget};
+use crate::system::{
+    EventBus, Id as CoreId, TooltipBehavior, TooltipTarget,
+};
+use crate::text::{screen_width, write_styled_line};
 use crate::themes::{
     Theme, THEME_BORDER, THEME_BORDER_FOCUS,
     THEME_FOCUS_MODIFIERS, THEME_BORDER_TYPE,
 };
 use crate::traits::{
     Click, Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent,
-    Identified, Render, RenderBuffer, SizeConstraint, ThemeBinding, Themed, UiAction, UiRawEvent,
+    Identified, Render, RenderBuffer, SizeConstraint, ThemeBinding, Themed, UiAction,
+    UiActionPayload, UiComponentEvent, UiComponentType, UiRawEvent,
 };
 
 #[derive(Clone, Debug)]
@@ -91,10 +96,12 @@ pub struct Button<Id: Clone + Eq + Hash + 'static> {
     focused: bool,
     hovered: bool,
     disabled: bool,
+    focusable: bool,
     theme_binding: ThemeBinding,
     preset: Option<ButtonPreset>,
     style_overrides: ButtonStyleOverrides,
     pending_actions: Vec<UiAction>,
+    last_left_click: Option<Instant>,
     tooltip: TooltipBehavior,
 }
 
@@ -109,10 +116,12 @@ impl<Id: Clone + Eq + Hash + 'static> Button<Id> {
             focused: false,
             hovered: false,
             disabled: false,
+            focusable: true,
             theme_binding: ThemeBinding::default(),
             preset: None,
             style_overrides: ButtonStyleOverrides::default(),
             pending_actions: Vec::new(),
+            last_left_click: None,
             tooltip: TooltipBehavior::default(),
         }
     }
@@ -159,6 +168,13 @@ impl<Id: Clone + Eq + Hash + 'static> Button<Id> {
         self
     }
 
+    pub fn set_text(&mut self, text: impl Into<String>) {
+        let (text, mnemonic, mnemonic_index) = parse_button_text(&text.into());
+        self.state.text = text;
+        self.state.mnemonic = mnemonic;
+        self.state.mnemonic_index = mnemonic_index;
+    }
+
     pub fn with_shortcut(mut self, shortcut: KeyCode) -> Self {
         self.state.shortcut = Some(shortcut);
         self
@@ -171,6 +187,11 @@ impl<Id: Clone + Eq + Hash + 'static> Button<Id> {
             .text
             .chars()
             .position(|ch| ch.eq_ignore_ascii_case(&mnemonic));
+        self
+    }
+
+    pub fn with_focusable(mut self, focusable: bool) -> Self {
+        self.focusable = focusable;
         self
     }
 
@@ -260,6 +281,10 @@ impl<Id: Clone + Eq + Hash + 'static> Button<Id> {
         self
     }
 
+    pub fn with_no_border(self) -> Self {
+        self.with_border_type(BorderType::None, BorderPropagation::Local)
+    }
+
     pub fn with_border_type(
         mut self,
         border_type: BorderType,
@@ -334,13 +359,26 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> Click for Button<Id> {
     fn click(&mut self) {}
 }
 
-impl<Id: Clone + Eq + Hash + 'static> Focusable for Button<Id> {
+impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> Focusable for Button<Id> {
     fn set_focused(&mut self, focused: bool) {
+        if self.focused == focused {
+            return;
+        }
         self.focused = focused;
+        self.pending_actions.push(UiAction::ComponentEvent {
+            id: self.id.clone().into(),
+            component: UiComponentType::Button,
+            event: if focused {
+                UiComponentEvent::Focused
+            } else {
+                UiComponentEvent::Blurred
+            },
+            payload: UiActionPayload::default().with_text(self.state.text.clone()),
+        });
     }
 
     fn can_focus(&self) -> bool {
-        !self.disabled
+        self.focusable && !self.disabled
     }
 }
 
@@ -365,9 +403,11 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for Button<Id> 
         match event {
             UiRawEvent::Activate => {
                 if self.focused {
-                    bus.publish(UiAction::ButtonPressed {
+                    bus.publish(UiAction::ComponentEvent {
+                        component: UiComponentType::Button,
                         id: self.id.clone().into(),
-                        text: self.state.text.clone(),
+                        event: UiComponentEvent::Clicked,
+                        payload: UiActionPayload::default().with_text(self.state.text.clone()),
                     });
                     EventResult::Handled
                 } else {
@@ -380,9 +420,11 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for Button<Id> 
                 }
                 match key.code {
                     KeyCode::Enter | KeyCode::Char(' ') => {
-                        bus.publish(UiAction::ButtonPressed {
+                        bus.publish(UiAction::ComponentEvent {
+                            component: UiComponentType::Button,
                             id: self.id.clone().into(),
-                            text: self.state.text.clone(),
+                            event: UiComponentEvent::Clicked,
+                            payload: UiActionPayload::default().with_text(self.state.text.clone()),
                         });
                         EventResult::Handled
                     }
@@ -394,11 +436,44 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for Button<Id> 
                 let Some(content_area) = self.chrome.border().content_area(outer, self.chrome.visual()) else {
                     return EventResult::Bubble;
                 };
-                let inner = inset_rect(content_area, self.state.padding.padding);
-                if point_in_rect(column, row, inner) {
-                    bus.publish(UiAction::ButtonPressed {
+                if point_in_rect(column, row, content_area) {
+                    let now = Instant::now();
+                    let is_double = self
+                        .last_left_click
+                        .is_some_and(|last| now.duration_since(last) <= Duration::from_millis(500));
+                    bus.publish(UiAction::ComponentEvent {
+                        component: UiComponentType::Button,
                         id: self.id.clone().into(),
-                        text: self.state.text.clone(),
+                        event: UiComponentEvent::Clicked,
+                        payload: UiActionPayload::default().with_text(self.state.text.clone()),
+                    });
+                    if is_double {
+                        bus.publish(UiAction::ComponentEvent {
+                            component: UiComponentType::Button,
+                            id: self.id.clone().into(),
+                            event: UiComponentEvent::DoubleClicked,
+                            payload: UiActionPayload::default().with_text(self.state.text.clone()),
+                        });
+                        self.last_left_click = None;
+                    } else {
+                        self.last_left_click = Some(now);
+                    }
+                    EventResult::Handled
+                } else {
+                    EventResult::Bubble
+                }
+            }
+            UiRawEvent::MouseDownRight { column, row } => {
+                let outer = inset_rect(area, self.state.padding.margin);
+                let Some(content_area) = self.chrome.border().content_area(outer, self.chrome.visual()) else {
+                    return EventResult::Bubble;
+                };
+                if point_in_rect(column, row, content_area) {
+                    bus.publish(UiAction::ComponentEvent {
+                        component: UiComponentType::Button,
+                        id: self.id.clone().into(),
+                        event: UiComponentEvent::RightClicked,
+                        payload: UiActionPayload::default().with_text(self.state.text.clone()),
                     });
                     EventResult::Handled
                 } else {
@@ -406,7 +481,16 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for Button<Id> 
                 }
             }
             UiRawEvent::MouseMove { column, row } => {
-                self.hovered = point_in_rect(column, row, area);
+                let next_hovered = point_in_rect(column, row, area);
+                if !self.hovered && next_hovered {
+                    bus.publish(UiAction::ComponentEvent {
+                        component: UiComponentType::Button,
+                        id: self.id.clone().into(),
+                        event: UiComponentEvent::Hovered,
+                        payload: UiActionPayload::default().with_text(self.state.text.clone()),
+                    });
+                }
+                self.hovered = next_hovered;
                 if self.hovered {
                     EventResult::Handled
                 } else {
@@ -422,9 +506,11 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for Button<Id> 
         }
 
         if self.state.shortcut == Some(key.code) {
-            bus.publish(UiAction::ButtonPressed {
+            bus.publish(UiAction::ComponentEvent {
+                component: UiComponentType::Button,
                 id: self.id.clone().into(),
-                text: self.state.text.clone(),
+                event: UiComponentEvent::Clicked,
+                payload: UiActionPayload::default().with_text(self.state.text.clone()),
             });
             return EventResult::Handled;
         }
@@ -434,9 +520,11 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for Button<Id> 
             && key.modifiers.contains(KeyModifiers::ALT)
             && !key.modifiers.contains(KeyModifiers::CONTROL)
         {
-            bus.publish(UiAction::ButtonPressed {
+            bus.publish(UiAction::ComponentEvent {
+                component: UiComponentType::Button,
                 id: self.id.clone().into(),
-                text: self.state.text.clone(),
+                event: UiComponentEvent::Clicked,
+                payload: UiActionPayload::default().with_text(self.state.text.clone()),
             });
             return EventResult::Handled;
         }
@@ -476,7 +564,6 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for Button<Id> {
                 .chrome
                 .resolved_visual(&resolved_theme, resolved.focused, resolved.hovered)
         };
-
         let Some(content_area) = border.render_buffer(buf, outer) else {
             return;
         };
@@ -492,7 +579,7 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for Button<Id> {
         } else {
             resolved.state.background_style
         };
-        Paragraph::new("").style(fill_style).render(content_area, buf);
+        fill_rect(buf, content_area, fill_style);
 
         let inner = inset_rect(content_area, resolved.state.padding.padding);
         if inner.width == 0 || inner.height == 0 {
@@ -504,7 +591,12 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for Button<Id> {
             inner.width,
             1,
         );
-
+        let content_row_area = Rect::new(
+            content_area.x,
+            content_area.y.saturating_add(content_area.height.saturating_sub(1) / 2),
+            content_area.width,
+            1,
+        );
         let text_style = if resolved.disabled {
             resolved.state.disabled_text_style
         } else if resolved.focused {
@@ -519,19 +611,37 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for Button<Id> {
         } else {
             text_style
         };
-        Paragraph::new(button_line(
-            &resolved.state.text,
-            resolved.state.mnemonic_index,
-            text_style,
-        ))
-        .alignment(resolved.state.alignment)
-        .render(text_area, buf);
+        if !border.has_border()
+            && resolved.state.padding.padding.top == 0
+            && resolved.state.padding.padding.bottom == 0
+            && resolved.state.padding.padding.left > 0
+            && resolved.state.padding.padding.right > 0
+        {
+            write_styled_line(
+                buf,
+                content_row_area,
+                &padded_button_line(
+                    &resolved.state.text,
+                    resolved.state.mnemonic_index,
+                    text_style,
+                    content_area.width as usize,
+                    resolved.state.alignment,
+                ),
+            );
+        } else {
+            Paragraph::new(button_line(
+                &resolved.state.text,
+                resolved.state.mnemonic_index,
+                text_style,
+            ))
+            .alignment(resolved.state.alignment)
+            .render(text_area, buf);
+        }
     }
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Component for Button<Id> {
 fn size_hint(&self) -> crate::traits::SizeHint {
-        crate::traits::SizeHint::fixed({
         let theme = self.theme_binding.resolve(&Theme::default());
         let border = self
             .chrome
@@ -543,32 +653,20 @@ fn size_hint(&self) -> crate::traits::SizeHint {
         } else {
             theme.padding_or_default("system.button.default.padding")
         };
-        let content_width = self
-            .state
-            .text
-            .chars()
-            .count()
-            .min(u16::MAX as usize) as u16;
-        let mut width = content_width
-            .saturating_add(padding.padding.left)
-            .saturating_add(padding.padding.right)
-            .saturating_add(padding.margin.left)
-            .saturating_add(padding.margin.right);
-        let mut height = 1u16
-            .saturating_add(padding.padding.top)
-            .saturating_add(padding.padding.bottom)
-            .saturating_add(padding.margin.top)
-            .saturating_add(padding.margin.bottom);
-
-        if border.has_border() {
-            width = width.saturating_add(2);
-            height = height.saturating_add(2);
-        }
+        let size = {
+        let content_width = screen_width(&self.state.text).min(u16::MAX as usize) as u16;
+        let width = content_width
+            .saturating_add(padding.width_overhead())
+            .saturating_add(border.width_overhead());
+        let height = 1u16
+            .saturating_add(padding.height_overhead())
+            .saturating_add(border.height_overhead());
 
         self.size_constraint
             .apply_to(ComponentSize::new(width.max(1), height.max(1)))
     
-        })
+        };
+        crate::traits::SizeHint::fixed(size)
     }}
 
 impl<Id: Clone + Eq + Hash + 'static> Button<Id> {
@@ -725,4 +823,47 @@ fn parse_button_text(text: &str) -> (String, Option<char>, Option<usize>) {
     }
 
     (parsed, mnemonic, mnemonic_index)
+}
+
+fn fill_rect(buf: &mut Buffer, area: Rect, style: Style) {
+    for y in area.y..area.y.saturating_add(area.height) {
+        for x in area.x..area.x.saturating_add(area.width) {
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                cell.set_symbol(" ");
+                cell.set_style(style);
+            }
+        }
+    }
+}
+
+fn padded_button_line(
+    text: &str,
+    mnemonic_index: Option<usize>,
+    style: Style,
+    width: usize,
+    alignment: Alignment,
+) -> Line<'static> {
+    let text_len = screen_width(text);
+    let width = width.max(text_len);
+    let left_pad = match alignment {
+        Alignment::Left => 0,
+        Alignment::Center => width.saturating_sub(text_len) / 2,
+        Alignment::Right => width.saturating_sub(text_len),
+    };
+    let right_pad = width.saturating_sub(left_pad).saturating_sub(text_len);
+    let mut spans = Vec::new();
+    if left_pad > 0 {
+        spans.push(Span::styled(" ".repeat(left_pad), style));
+    }
+    for (index, ch) in text.chars().enumerate() {
+        let mut ch_style = style;
+        if index == mnemonic_index.unwrap_or(usize::MAX) {
+            ch_style = ch_style.add_modifier(Modifier::UNDERLINED);
+        }
+        spans.push(Span::styled(ch.to_string(), ch_style));
+    }
+    if right_pad > 0 {
+        spans.push(Span::styled(" ".repeat(right_pad), style));
+    }
+    Line::from(spans)
 }

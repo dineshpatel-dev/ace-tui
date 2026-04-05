@@ -3,10 +3,13 @@
 //! Add `use ace_tui::prelude::*;` to a module and you get every commonly needed
 //! component, layout, trait, theme constant, and system type in scope.
 
+// --- Macros ------------------------------------------------------------------
+pub use crate::{button, button_danger, label, pane_border, pane_flex, select_box, select_box_enum};
+
 // --- System ------------------------------------------------------------------
 pub use crate::system::{
     AlternateHost, AppEventResult, AppRoot, EventBus, FocusRing, Id, InlineHost, ReplHost,
-    ReplOutput, SnapshotHost, ToastCorner, ToastManager,
+    ReplOutput, SharedUiLogger, SnapshotHost, ToastCorner, ToastManager, UiLogger,
 };
 
 // --- Traits ------------------------------------------------------------------
@@ -15,7 +18,7 @@ pub use crate::traits::{
     EventResult, Focusable, GetValue, HandleEvent, HorizontalGradient, Identified,
     RenderBuffer, Render, ScrollAxis, SetValue, SizeConstraint, SizeHint, SortOrder, TextProperty,
     ThemeBinding, ThemeBindingMode, ThemeOverrideSet, Themed, TitleProperty, ToastKind, UiAction,
-    UiRawEvent, Widget, WidgetNode,
+    UiRawEvent, Variants, Widget, WidgetNode,
 };
 
 // --- Themes ------------------------------------------------------------------
@@ -61,10 +64,13 @@ pub use crate::themes::{
     THEME_WINDOW_TITLEBAR_FOCUS,
 };
 
+// --- Text --------------------------------------------------------------------
+pub use crate::text::{char_screen_width, clip_to_width, screen_width, write_styled_line};
+
 // --- Layouts -----------------------------------------------------------------
 pub use crate::layouts::{
     BorderLayout, BorderRegion, BorderRowLayout, BorderRowRegion,
-    FlexDirection, FlexJustify, FlexLayout,
+    FlexCross, FlexDirection, FlexJustify, FlexLayout,
     FlowLayout,
     GridCell, GridLayout,
     SplitDirection, SplitLayout,
@@ -80,15 +86,28 @@ pub use crate::components::checkbox::CheckBox;
 pub use crate::components::chip::Chip;
 pub use crate::components::color_grid::ColorGrid;
 pub use crate::components::drop_down_menu::{DropDownMenu, DropDownMenuItem, MenuOpenMode};
-pub use crate::components::horizontal_line::HorizontalLine;
+pub use crate::components::horizontal_line::{
+    HorizontalLine, HorizontalLineStyle, HorizontalLineVerticalAlign,
+};
 pub use crate::components::input::Input;
 pub use crate::components::label::Label;
+pub use crate::components::nav_menu::{NavMenu, NavMenuItem};
+pub use crate::components::slide_panel::SlidePanel;
 pub use crate::components::list_view::{ListEntry, ListView, SelectionRender};
 pub use crate::components::padding::Padding;
 pub use crate::components::pane::Pane;
 pub use crate::components::progress_bar::ProgressBar;
 pub use crate::components::radio_group::{RadioGroup, RadioGroupLayout};
 pub use crate::components::repl_pane::{ReplEntry, ReplPane};
+pub use crate::components::scroll_pane::{
+    build_scroll_action, build_scroll_action_step, compute_scrollbar_rects,
+    drag_scroll_to_offset, draw_scroll_pane, effective_scroll_pane_state,
+    new_scroll_hit_flash, render_scroll_hit_flash, scroll_action_offset,
+    scroll_arrow_hit, scroll_corner_hit, scroll_hit_cell, scroll_thumb_hit,
+    scroll_track_hit, start_scroll_drag, ScrollActionKind, ScrollArrowHit,
+    ScrollDragState, ScrollHitFlash, ScrollPaneState, ScrollThumbHit,
+    ScrollTrackHit, ScrollbarRects,
+};
 pub use crate::components::scroll_view::ScrollView;
 pub use crate::components::select_box::{KeyValueItem, KeyValueModel, SelectBox, SelectWidthMode};
 pub use crate::components::select_multiple::SelectMultiple;
@@ -101,3 +120,4 @@ pub use crate::components::table_view::{
 };
 pub use crate::components::toggle_switch::ToggleSwitch;
 pub use crate::components::tree_view::{TreeNode, TreeView};
+pub use crate::components::vertical_line::VerticalLine;

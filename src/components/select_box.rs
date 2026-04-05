@@ -1,7 +1,6 @@
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
 use std::hash::Hash;
@@ -14,14 +13,17 @@ use crate::components::popup_list::{
     PopupListRenderInfo, PopupListStyle,
 };
 use crate::components::padding::{inset_rect, Padding};
+use crate::prelude::BorderPropagation::Local;
 use crate::system::{EventBus, Id as CoreId, TooltipBehavior, TooltipTarget};
+use crate::text::{clip_to_width, screen_width, write_styled_line};
 use crate::themes::{
     Theme, THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_TYPE, THEME_NORMAL,
  THEME_PRIMARY,
 };
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentValue, EventResult, Focusable, GetValue,
-    HandleEvent, Identified, Render, SetValue, SizeConstraint, ThemeBinding, Themed, UiAction, UiRawEvent,
+    HandleEvent, Identified, Render, SetValue, SizeConstraint, ThemeBinding, Themed, UiAction,
+    UiActionPayload, UiComponentEvent, UiComponentType, UiRawEvent,
     paint_horizontal_gradient_background,
 };
 
@@ -29,6 +31,15 @@ use crate::traits::{
 pub struct KeyValueItem {
     pub key: String,
     pub value: String,
+}
+
+impl KeyValueItem {
+    pub fn new(key: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            value: value.into(),
+        }
+    }
 }
 
 pub trait SelectDataModel {
@@ -40,7 +51,7 @@ pub trait SelectDataModel {
         let mut max_w = 0usize;
         for i in 0..self.len() {
             if let Some(v) = self.value_at(i) {
-                max_w = max_w.max(v.chars().count());
+                max_w = max_w.max(screen_width(v));
             }
         }
         max_w
@@ -173,7 +184,7 @@ impl<Id: Clone + Eq + Hash + 'static> SelectBox<Id> {
             state: SelectBoxState::default(),
             chrome: ControlChrome::from_style(BorderStyle::new())
                 .with_theme_prefix("system.select.border"),
-            overlay_border: ComponentBorder::from_style(BorderStyle::new()),
+            overlay_border: ComponentBorder::from_style(BorderStyle::new().with_border_type(BorderType::Rounded)),
             size_constraint: SizeConstraint::default(),
             focused: false,
             hovered: false,
@@ -199,6 +210,10 @@ impl<Id: Clone + Eq + Hash + 'static> SelectBox<Id> {
     pub fn with_placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.state.placeholder = placeholder.into();
         self
+    }
+
+    pub fn with_no_border(self) -> Self {
+        self.with_border_type(BorderType::None, Local)
     }
 
     pub fn with_tooltip(mut self, text: impl Into<String>) -> Self {
@@ -425,20 +440,23 @@ pub fn draw_select_box<M: SelectDataModel>(
             .unwrap_or(state.placeholder.as_str())
     };
 
-    let desired_w = (model.max_value_width().max(state.placeholder.chars().count()) + 4) as u16;
+    let desired_content_w =
+        (model.max_value_width().max(screen_width(&state.placeholder)) + 4) as u16;
+    let desired_outer_w = desired_content_w
+        .saturating_add(state.padding.width_overhead())
+        .saturating_add(control_border.width_overhead());
     let used_outer_w = if let Some(w) = state.control_width {
         w.min(area.width).max(4)
     } else {
         match state.width_mode {
             SelectWidthMode::Fill => area.width,
-            SelectWidthMode::FitContent => desired_w.min(area.width).max(4),
+            SelectWidthMode::FitContent => desired_outer_w.min(area.width).max(4),
         }
     };
-    let used_outer_h = if control_border.has_border() {
-        area.height.max(1)
-    } else {
-        1
-    };
+    let desired_outer_h = 1u16
+        .saturating_add(state.padding.height_overhead())
+        .saturating_add(control_border.height_overhead());
+    let used_outer_h = desired_outer_h.min(area.height.max(1)).max(1);
     let outer = Rect::new(area.x, area.y, used_outer_w, used_outer_h);
 
     let control_outer = inset_rect(outer, state.padding.margin);
@@ -448,14 +466,19 @@ pub fn draw_select_box<M: SelectDataModel>(
 
     let control_content = if control_border.has_border() {
         let themed_border = control_border.clone().with_title(title);
-        let Some(inner) = themed_border.content_area(control_outer) else {
-            return SelectRenderInfo::default();
-        };
-        let _ = themed_border.render(frame, control_outer);
-        inset_rect(inner, state.padding.padding)
+        if let Some(inner) = themed_border.content_area(control_outer) {
+            let _ = themed_border.render(frame, control_outer);
+            inset_rect(inner, state.padding.padding)
+        } else {
+            inset_rect(control_outer, state.padding.padding)
+        }
     } else {
         inset_rect(control_outer, state.padding.padding)
     };
+
+    if control_outer.width > 0 && control_outer.height > 0 {
+        fill_rect(frame.buffer_mut(), control_outer, state.text_style);
+    }
 
     if control_content.width > 0 && control_content.height > 0 {
         let show_chevron = state.is_open || state.show_unfocused_chevron;
@@ -468,17 +491,20 @@ pub fn draw_select_box<M: SelectDataModel>(
         };
         let reserved_chevron_width = chevron
             .as_ref()
-            .map(|value| value.chars().count().saturating_add(1) as u16)
+            .map(|value| screen_width(value) as u16)
             .unwrap_or(0);
         let txt_w = control_content.width.saturating_sub(reserved_chevron_width) as usize;
-        let clipped: String = value.chars().take(txt_w).collect();
-        let mut spans = vec![Span::styled(format!("{clipped:<txt_w$}"), state.text_style)];
+        let clipped = clip_to_width(value, txt_w);
+        let clipped_width = screen_width(&clipped);
+        let mut spans = vec![Span::styled(
+            format!("{clipped}{}", " ".repeat(txt_w.saturating_sub(clipped_width))),
+            state.text_style,
+        )];
         if let Some(chevron) = chevron {
-            spans.push(Span::styled(" ", state.text_style));
             spans.push(Span::styled(chevron, state.chevron_style));
         }
         let line = Line::from(spans);
-        frame.render_widget(Paragraph::new(line), control_content);
+        write_styled_line(frame.buffer_mut(), control_content, &line);
     }
 
         let mut render = SelectRenderInfo {
@@ -522,8 +548,12 @@ pub fn draw_select_box<M: SelectDataModel>(
             } else {
                 state.text_style
             };
-            let clipped: String = label.chars().take(row_w).collect();
-            Line::from(Span::styled(format!("{clipped:<row_w$}"), style))
+            let clipped = clip_to_width(label, row_w);
+            let clipped_width = screen_width(&clipped);
+            Line::from(Span::styled(
+                format!("{clipped}{}", " ".repeat(row_w.saturating_sub(clipped_width))),
+                style,
+            ))
         },
     );
     render
@@ -542,20 +572,23 @@ pub fn measure_select_box<M: SelectDataModel>(
         return SelectRenderInfo::default();
     }
 
-    let desired_w = (model.max_value_width().max(state.placeholder.chars().count()) + 4) as u16;
+    let desired_content_w =
+        (model.max_value_width().max(screen_width(&state.placeholder)) + 4) as u16;
+    let desired_outer_w = desired_content_w
+        .saturating_add(state.padding.width_overhead())
+        .saturating_add(control_border.width_overhead());
     let used_outer_w = if let Some(w) = state.control_width {
         w.min(area.width).max(4)
     } else {
         match state.width_mode {
             SelectWidthMode::Fill => area.width,
-            SelectWidthMode::FitContent => desired_w.min(area.width).max(4),
+            SelectWidthMode::FitContent => desired_outer_w.min(area.width).max(4),
         }
     };
-    let used_outer_h = if control_border.has_border() {
-        area.height.max(1)
-    } else {
-        1
-    };
+    let desired_outer_h = 1u16
+        .saturating_add(state.padding.height_overhead())
+        .saturating_add(control_border.height_overhead());
+    let used_outer_h = desired_outer_h.min(area.height.max(1)).max(1);
     let outer = Rect::new(area.x, area.y, used_outer_w, used_outer_h);
 
     let control_outer = inset_rect(outer, state.padding.margin);
@@ -565,10 +598,11 @@ pub fn measure_select_box<M: SelectDataModel>(
 
     let control_content = if control_border.has_border() {
         let themed_border = control_border.clone().with_title(title);
-        let Some(inner) = themed_border.content_area(control_outer) else {
-            return SelectRenderInfo::default();
-        };
-        inset_rect(inner, state.padding.padding)
+        if let Some(inner) = themed_border.content_area(control_outer) {
+            inset_rect(inner, state.padding.padding)
+        } else {
+            inset_rect(control_outer, state.padding.padding)
+        }
     } else {
         inset_rect(control_outer, state.padding.padding)
     };
@@ -617,6 +651,17 @@ pub fn point_inside_dropdown(info: &SelectRenderInfo, x: u16, y: u16) -> bool {
 
 fn in_rect(r: Rect, x: u16, y: u16) -> bool {
     x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+}
+
+fn fill_rect(buf: &mut ratatui::buffer::Buffer, area: Rect, style: Style) {
+    for y in area.y..area.y.saturating_add(area.height) {
+        for x in area.x..area.x.saturating_add(area.width) {
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                cell.set_symbol(" ");
+                cell.set_style(style);
+            }
+        }
+    }
 }
 
 fn clamp_state<M: SelectDataModel>(state: &mut SelectBoxState, model: &M) {
@@ -676,11 +721,13 @@ impl<Id: Clone + Eq + Hash + 'static> Focusable for SelectBox<Id> {
 impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectBox<Id> {
     fn handles_pointer(&self, area: Rect, column: u16, row: u16) -> bool {
         let overlay_border = self.overlay_border.clone();
+        let theme = self.theme_binding.resolve(&Theme::default());
+        let chrome_border = self.chrome.resolved_visual(&theme, self.focused, self.hovered);
         let info = measure_select_box(
             area,
             &self.model,
             &self.state,
-            self.chrome.visual(),
+            &chrome_border,
             &overlay_border,
             terminal_frame_area(area),
             self.chrome.border().title_text().unwrap_or(""),
@@ -691,11 +738,13 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectBox<I
     fn handle_event(&mut self, area: Rect, event: UiRawEvent, bus: &mut EventBus) -> EventResult {
         let frame_area = terminal_frame_area(area);
         let overlay_border = self.overlay_border.clone();
+        let theme = self.theme_binding.resolve(&Theme::default());
+        let chrome_border = self.chrome.resolved_visual(&theme, self.focused, self.hovered);
         let info = measure_select_box(
             area,
             &self.model,
             &self.state,
-            self.chrome.visual(),
+            &chrome_border,
             &overlay_border,
             frame_area,
             self.chrome.border().title_text().unwrap_or(""),
@@ -779,11 +828,14 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectBox<I
                     {
                         self.state.highlighted_index = idx;
                         if let Some(item) = self.model.items.get(idx) {
-                            bus.publish(UiAction::PopupHighlightChanged {
+                            bus.publish(UiAction::ComponentEvent {
+                                component: UiComponentType::Popup,
                                 id: self.id.clone().into(),
-                                index: idx,
-                                item_key: item.key.clone(),
-                                item_value: item.value.clone(),
+                                event: UiComponentEvent::HighlightChanged,
+                                payload: UiActionPayload::default()
+                                    .with_index(idx)
+                                    .with_key(item.key.clone())
+                                    .with_value(item.value.clone()),
                             });
                         }
                         return EventResult::Handled;
@@ -793,6 +845,7 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectBox<I
             }
               UiRawEvent::MouseDown { column, row } => {
                   if point_inside_select(&info, column, row) {
+                      self.focused = true;
                       let _ = apply_select_action(&mut self.state, &self.model, SelectAction::ToggleOpen);
                       return EventResult::Handled;
                 }
@@ -802,11 +855,14 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectBox<I
                     {
                         self.state.highlighted_index = idx;
                         if let Some(item) = self.model.items.get(idx) {
-                            bus.publish(UiAction::PopupItemCommitted {
+                            bus.publish(UiAction::ComponentEvent {
+                                component: UiComponentType::Popup,
                                 id: self.id.clone().into(),
-                                index: idx,
-                                item_key: item.key.clone(),
-                                item_value: item.value.clone(),
+                                event: UiComponentEvent::ItemCommitted,
+                                payload: UiActionPayload::default()
+                                    .with_index(idx)
+                                    .with_key(item.key.clone())
+                                    .with_value(item.value.clone()),
                             });
                         }
                         let result =
@@ -817,8 +873,11 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectBox<I
                 }
                 if self.state.is_open {
                     let _ = apply_select_action(&mut self.state, &self.model, SelectAction::Close);
-                    bus.publish(UiAction::PopupClosed {
+                    bus.publish(UiAction::ComponentEvent {
+                        component: UiComponentType::Popup,
                         id: self.id.clone().into(),
+                        event: UiComponentEvent::Closed,
+                        payload: UiActionPayload::default(),
                     });
                     return EventResult::Bubble;
                 }
@@ -897,18 +956,32 @@ fn terminal_frame_area(fallback: Rect) -> Rect {
 
 impl<Id: Clone + Eq + Hash + 'static> Component for SelectBox<Id> {
 fn size_hint(&self) -> crate::traits::SizeHint {
-        crate::traits::SizeHint::fixed({
+        let size = {
+        let theme = self.theme_binding.resolve(&Theme::default());
+        let border = self
+            .chrome
+            .resolved_visual(&theme, false, false);
         let desired_w = (self
             .model
             .max_value_width()
-            .max(self.state.placeholder.chars().count())
+            .max(screen_width(&self.state.placeholder))
             + 4)
             .min(u16::MAX as usize) as u16;
-        let width = self.state.control_width.unwrap_or(desired_w).max(4);
-        let height = if self.chrome.visual().has_border() { 3 } else { 1 };
-        self.size_constraint.apply_to(ComponentSize::new(width, height))
+        let width = self
+            .state
+            .control_width
+            .unwrap_or(desired_w)
+            .max(4)
+            .saturating_add(self.state.padding.width_overhead())
+            .saturating_add(border.width_overhead());
+        let height = 1u16
+            .saturating_add(self.state.padding.height_overhead())
+            .saturating_add(border.height_overhead());
+        self.size_constraint
+            .apply_to(ComponentSize::new(width.max(1), height.max(1)))
     
-        })
+        };
+        crate::traits::SizeHint::fixed(size)
     }}
 
 impl<Id: Clone + Eq + Hash + 'static> SetValue for SelectBox<Id> {
@@ -945,6 +1018,7 @@ impl<Id: Clone + Eq + Hash + 'static> SetValue for SelectBox<Id> {
         }
     }
 }
+
 
 impl<Id: Clone + Eq + Hash + 'static> GetValue for SelectBox<Id> {
     fn value(&self) -> ComponentValue {
@@ -1027,11 +1101,14 @@ impl<Id: Clone + Eq + Hash + 'static> SelectBox<Id> {
         let Some(selected_value) = result.selected_value else {
             return;
         };
-        bus.publish(UiAction::SelectChanged {
+        bus.publish(UiAction::ComponentEvent {
+            component: UiComponentType::Select,
             id: self.id.clone().into(),
-            selected_index: self.state.selected_index,
-            selected_key,
-            selected_value,
+            event: UiComponentEvent::Select,
+            payload: UiActionPayload::default()
+                .with_index(self.state.selected_index)
+                .with_key(selected_key)
+                .with_value(selected_value),
         });
     }
 }

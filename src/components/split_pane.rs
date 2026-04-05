@@ -370,6 +370,11 @@ impl<Id: Clone + Eq + Hash + 'static> SplitPane<Id> {
         } else {
             primary_extent.saturating_add(gap_count)
         };
+        let mins: Vec<u16> = self
+            .children
+            .iter()
+            .map(|child| self.primary_size(child.widget.size_hint().min).max(1))
+            .collect();
         let mut sizes = if self.split_sizes.len() == self.children.len() {
             self.split_sizes.clone()
         } else {
@@ -379,10 +384,11 @@ impl<Id: Clone + Eq + Hash + 'static> SplitPane<Id> {
                 .collect()
         };
 
-        for size in &mut sizes {
-            *size = (*size).max(1);
+        for (size, &min) in sizes.iter_mut().zip(mins.iter()) {
+            *size = (*size).max(min);
         }
 
+        let min_total: u16 = mins.iter().copied().fold(0u16, u16::saturating_add);
         let mut total: u16 = sizes.iter().copied().sum();
         if total < target_total {
             if let Some(last) = sizes.last_mut() {
@@ -390,11 +396,13 @@ impl<Id: Clone + Eq + Hash + 'static> SplitPane<Id> {
             }
         } else if total > target_total {
             let mut excess = total - target_total;
-            for size in sizes.iter_mut().rev() {
+            let use_mins = target_total >= min_total;
+            for (size, &min) in sizes.iter_mut().rev().zip(mins.iter().rev()) {
                 if excess == 0 {
                     break;
                 }
-                let reducible = size.saturating_sub(1);
+                let floor = if use_mins { min } else { 1 };
+                let reducible = size.saturating_sub(floor);
                 let reduction = reducible.min(excess);
                 *size = size.saturating_sub(reduction);
                 excess -= reduction;
@@ -945,6 +953,14 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> HandleEvent for 
         for child in &mut self.children {
             child.widget.handle_action(action);
         }
+    }
+
+    fn drain_actions(&mut self) -> Vec<UiAction> {
+        let mut actions = Vec::new();
+        for child in &mut self.children {
+            actions.extend(child.widget.drain_actions());
+        }
+        actions
     }
 }
 

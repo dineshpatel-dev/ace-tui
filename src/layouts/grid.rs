@@ -2,7 +2,7 @@ use std::hash::Hash;
 
 use ratatui::layout::Rect;
 
-use crate::traits::ComponentSize;
+use crate::traits::{ComponentSize, SizeHint};
 
 use super::{Layout, LayoutItem};
 
@@ -148,13 +148,22 @@ impl<Id: Clone + Eq + Hash> GridLayout<Id> {
     }
 
     pub fn preferred_size(&self, children: &[LayoutItem<Id>]) -> ComponentSize {
+        self.aggregate_grid_sizes(children, |hint| hint.preferred)
+    }
+
+    fn aggregate_grid_sizes(
+        &self,
+        children: &[LayoutItem<Id>],
+        size_of: impl Fn(&SizeHint) -> ComponentSize,
+    ) -> ComponentSize {
         let placements = resolved_cells(children, &self.placements, self.rows, self.columns);
         let mut column_widths = vec![0u16; self.columns];
         let mut row_heights = vec![0u16; self.rows];
 
         for (item, cell) in children.iter().zip(placements.iter()) {
-            let width_share = distribute_share(item.size_hint.preferred.width, cell.column_span);
-            let height_share = distribute_share(item.size_hint.preferred.height, cell.row_span);
+            let s = size_of(&item.size_hint);
+            let width_share = distribute_share(s.width, cell.column_span);
+            let height_share = distribute_share(s.height, cell.row_span);
             for column in cell.column..(cell.column + cell.column_span).min(self.columns) {
                 column_widths[column] = column_widths[column].max(width_share);
             }
@@ -190,8 +199,12 @@ impl<Id: Clone + Eq + Hash + 'static> Layout<Id> for GridLayout<Id> {
         Self::child_areas(self, area, children)
     }
 
-    fn preferred_size(&self, children: &[LayoutItem<Id>]) -> ComponentSize {
-        Self::preferred_size(self, children)
+    fn content_size_hint(&self, children: &[LayoutItem<Id>]) -> SizeHint {
+        SizeHint::new(
+            self.aggregate_grid_sizes(children, |hint| hint.min),
+            self.aggregate_grid_sizes(children, |hint| hint.preferred),
+            None,
+        )
     }
 
     fn as_any(&self) -> &dyn std::any::Any {

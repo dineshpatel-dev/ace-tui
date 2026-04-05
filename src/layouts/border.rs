@@ -6,7 +6,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 
 use crate::traits::WidgetNode;
-use crate::traits::ComponentSize;
+use crate::traits::{ComponentSize, SizeHint};
 use crate::themes::{Theme, THEME_BORDER, THEME_BORDER_RESIZE};
 
 use super::{splitter_hit_horizontal, splitter_hit_vertical, Layout, LayoutItem};
@@ -80,6 +80,42 @@ impl<Id: Clone + Eq + Hash + 'static> BorderLayout<Id> {
         self.set_region(child.widget_id().clone(), region);
         self.pending_children.push(child);
         self
+    }
+
+    pub fn add_north<W: WidgetNode<Id> + 'static>(self, child: W) -> Self {
+        self.add(BorderRegion::North, child)
+    }
+
+    pub fn add_top<W: WidgetNode<Id> + 'static>(self, child: W) -> Self {
+        self.add(BorderRegion::North, child)
+    }
+
+    pub fn add_south<W: WidgetNode<Id> + 'static>(self, child: W) -> Self {
+        self.add(BorderRegion::South, child)
+    }
+
+    pub fn add_bottom<W: WidgetNode<Id> + 'static>(self, child: W) -> Self {
+        self.add(BorderRegion::South, child)
+    }
+
+    pub fn add_west<W: WidgetNode<Id> + 'static>(self, child: W) -> Self {
+        self.add(BorderRegion::West, child)
+    }
+
+    pub fn add_left<W: WidgetNode<Id> + 'static>(self, child: W) -> Self {
+        self.add(BorderRegion::West, child)
+    }
+
+    pub fn add_east<W: WidgetNode<Id> + 'static>(self, child: W) -> Self {
+        self.add(BorderRegion::East, child)
+    }
+
+    pub fn add_right<W: WidgetNode<Id> + 'static>(self, child: W) -> Self {
+        self.add(BorderRegion::East, child)
+    }
+
+    pub fn add_center<W: WidgetNode<Id> + 'static>(self, child: W) -> Self {
+        self.add(BorderRegion::Center, child)
     }
 
     pub fn with_auto_regions<I>(mut self, regions: I) -> Self
@@ -276,6 +312,22 @@ impl<Id: Clone + Eq + Hash + 'static> BorderLayout<Id> {
     }
 
     pub fn preferred_size(&self, children: &[LayoutItem<Id>]) -> ComponentSize {
+        self.aggregate_region_sizes(children, |hint| hint.preferred)
+    }
+
+    pub fn content_size_hint(&self, children: &[LayoutItem<Id>]) -> SizeHint {
+        SizeHint::new(
+            self.aggregate_region_sizes(children, |hint| hint.min),
+            self.aggregate_region_sizes(children, |hint| hint.preferred),
+            None, // Center fills remaining space — no meaningful upper bound
+        )
+    }
+
+    fn aggregate_region_sizes(
+        &self,
+        children: &[LayoutItem<Id>],
+        size_of: impl Fn(&SizeHint) -> ComponentSize,
+    ) -> ComponentSize {
         let north = region_item(children, &self.placements, BorderRegion::North);
         let south = region_item(children, &self.placements, BorderRegion::South);
         let west = region_item(children, &self.placements, BorderRegion::West);
@@ -283,32 +335,26 @@ impl<Id: Clone + Eq + Hash + 'static> BorderLayout<Id> {
         let center = region_item(children, &self.placements, BorderRegion::Center)
             .or_else(|| first_unplaced(children, &self.placements));
 
-        let middle_width = west.map(|item| item.size_hint.preferred.width).unwrap_or(0)
-            .saturating_add(center.map(|item| item.size_hint.preferred.width).unwrap_or(0))
-            .saturating_add(east.map(|item| item.size_hint.preferred.width).unwrap_or(0))
+        let middle_width = west.map(|item| size_of(&item.size_hint).width).unwrap_or(0)
+            .saturating_add(center.map(|item| size_of(&item.size_hint).width).unwrap_or(0))
+            .saturating_add(east.map(|item| size_of(&item.size_hint).width).unwrap_or(0))
             .saturating_add(if west.is_some() && center.is_some() { self.gap_x } else { 0 })
             .saturating_add(if east.is_some() && center.is_some() { self.gap_x } else { 0 });
         let width = middle_width
-            .max(north.map(|item| item.size_hint.preferred.width).unwrap_or(0))
-            .max(south.map(|item| item.size_hint.preferred.width).unwrap_or(0));
+            .max(north.map(|item| size_of(&item.size_hint).width).unwrap_or(0))
+            .max(south.map(|item| size_of(&item.size_hint).width).unwrap_or(0));
 
-        let middle_height = west
-            .map(|item| item.size_hint.preferred.height)
-            .unwrap_or(0)
-            .max(center.map(|item| item.size_hint.preferred.height).unwrap_or(0))
-            .max(east.map(|item| item.size_hint.preferred.height).unwrap_or(0));
+        let middle_height = west.map(|item| size_of(&item.size_hint).height).unwrap_or(0)
+            .max(center.map(|item| size_of(&item.size_hint).height).unwrap_or(0))
+            .max(east.map(|item| size_of(&item.size_hint).height).unwrap_or(0));
         let mut height = middle_height;
         if let Some(item) = north {
-            height = height.saturating_add(item.size_hint.preferred.height);
-            if middle_height > 0 {
-                height = height.saturating_add(self.gap_y);
-            }
+            height = height.saturating_add(size_of(&item.size_hint).height);
+            if middle_height > 0 { height = height.saturating_add(self.gap_y); }
         }
         if let Some(item) = south {
-            if middle_height > 0 {
-                height = height.saturating_add(self.gap_y);
-            }
-            height = height.saturating_add(item.size_hint.preferred.height);
+            if middle_height > 0 { height = height.saturating_add(self.gap_y); }
+            height = height.saturating_add(size_of(&item.size_hint).height);
         }
 
         ComponentSize::new(width, height)
@@ -451,8 +497,8 @@ impl<Id: Clone + Eq + Hash + 'static> Layout<Id> for BorderLayout<Id> {
         Self::child_areas(self, area, children)
     }
 
-    fn preferred_size(&self, children: &[LayoutItem<Id>]) -> ComponentSize {
-        Self::preferred_size(self, children)
+    fn content_size_hint(&self, children: &[LayoutItem<Id>]) -> SizeHint {
+        Self::content_size_hint(self, children)
     }
 
     fn mouse_down(

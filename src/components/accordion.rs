@@ -9,8 +9,9 @@ use ratatui::widgets::Paragraph;
 use ratatui::widgets::Widget as _;
 use ratatui::Frame;
 
-use crate::components::border::{BorderPreset, BorderStyle, BorderType, ControlChrome};
+use crate::components::border::{BorderStyle, BorderType, ControlChrome};
 use crate::system::Id as CoreId;
+use crate::text::screen_width;
 use crate::themes::{Theme, ThemeScope, ThemeValue, THEME_NORMAL};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent, Identified,
@@ -57,9 +58,7 @@ impl<Id: Clone + Eq + Hash + 'static> Accordion<Id> {
             show_icon: true,
             title_alignment: AccordionTitleAlignment::Left,
             icon_position: AccordionIconPosition::Right,
-            chrome: ControlChrome::from_style(
-                BorderStyle::from_preset(BorderPreset::Inset).with_border_type(BorderType::Inset),
-            )
+            chrome: ControlChrome::from_style(BorderStyle::new())
             .with_theme_prefix("system.accordion.border"),
             size_constraint: SizeConstraint::default(),
             focused: false,
@@ -97,6 +96,12 @@ impl<Id: Clone + Eq + Hash + 'static> Accordion<Id> {
 
     pub fn with_show_icon(mut self, show_icon: bool) -> Self {
         self.show_icon = show_icon;
+        self
+    }
+
+    pub fn with_no_border(mut self) -> Self {
+        self.chrome
+            .set_visual(self.chrome.visual().clone().with_border_type(BorderType::None));
         self
     }
 
@@ -270,7 +275,7 @@ impl<Id: Clone + Eq + Hash + 'static> Accordion<Id> {
         }
 
         let icon = self.icon_glyph(theme);
-        let icon_width = icon.chars().count() as u16;
+        let icon_width = screen_width(&icon).min(u16::MAX as usize) as u16;
         let gap = if self.show_icon && !icon.is_empty() { 1 } else { 0 };
 
         let mut text_area = padded;
@@ -469,6 +474,14 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for Accordion<I
         }
     }
 
+    fn drain_actions(&mut self) -> Vec<UiAction> {
+        if let Some(content) = self.content.as_mut() {
+            content.drain_actions()
+        } else {
+            Vec::new()
+        }
+    }
+
     fn handles_pointer(&self, area: Rect, column: u16, row: u16) -> bool {
         self.title_area(area)
             .is_some_and(|title_area| point_in_rect(column, row, title_area))
@@ -518,7 +531,7 @@ impl<Id: Clone + Eq + Hash + 'static> Render for Accordion<Id> {
 impl<Id: Clone + Eq + Hash + 'static> Component for Accordion<Id> {
     fn size_hint(&self) -> SizeHint {
         let icon_width = if self.show_icon { 2 } else { 0 };
-        let title_width = self.title.chars().count() as u16;
+        let title_width = screen_width(&self.title).min(u16::MAX as usize) as u16;
         let mut width = title_width.saturating_add(icon_width).max(4);
         let mut height: u16 = 1;
         if self.open && let Some(content) = self.content.as_ref() {

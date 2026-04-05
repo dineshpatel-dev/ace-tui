@@ -873,6 +873,27 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> HandleEvent for 
         }
     }
 
+    fn drain_actions(&mut self) -> Vec<crate::traits::UiAction> {
+        let mut actions = Vec::new();
+        for index in 0..self.border.top_len() {
+            if let Some(child) = self.border.top_child_mut(index) {
+                actions.extend(child.drain_actions());
+            }
+        }
+        for index in 0..self.border.bottom_len() {
+            if let Some(child) = self.border.bottom_child_mut(index) {
+                actions.extend(child.drain_actions());
+            }
+        }
+        if let Some(menu) = self.context_menu.as_mut() {
+            actions.extend(menu.drain_actions());
+        }
+        for child in &mut self.children {
+            actions.extend(child.widget.drain_actions());
+        }
+        actions
+    }
+
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Render for Pane<Id> {
@@ -912,23 +933,21 @@ impl<Id: Clone + Eq + Hash + 'static> Render for Pane<Id> {
         frame.render_widget(Block::default().style(block_style), area);
 
         let border = if self.focused && self.show_focus {
-            self.border.visual().clone().with_style(Style::default().fg(
+            self.effective_border_with_theme(&resolved_theme).with_style(Style::default().fg(
                 resolved_theme.fgbg_or_default(THEME_BORDER_FOCUS).fg,
             ))
         } else {
-            self.border
-                .visual()
-                .clone()
-                .with_style(Style::default().fg(resolved_theme.fgbg_or_default(THEME_BORDER).fg))
-        }
-        .with_theme(&resolved_theme);
+            self.effective_border_with_theme(&resolved_theme).with_style(
+                Style::default().fg(resolved_theme.fgbg_or_default(THEME_BORDER).fg),
+            )
+        };
 
         let Some(_content_area) = border.render(frame, area) else {
             return;
         };
 
-        let top_component_area = self.top_border_area(area);
-        let bottom_component_area = self.bottom_border_area(area);
+        let top_component_area = self.border.top_area(area, &border);
+        let bottom_component_area = self.border.bottom_area(area, &border);
 
         let Some(content_area) = self.border.content_area(area, &border) else {
             return;
@@ -1000,58 +1019,55 @@ impl<Id: Clone + Eq + Hash + 'static> Render for Pane<Id> {
 
 impl<Id: Clone + Eq + Hash + 'static> Component for Pane<Id> {
     fn size_hint(&self) -> SizeHint {
-        let child_size = self.layout.preferred_size(&child_items(&self.children));
-        let mut preferred_width: u16 = child_size.width;
-        let mut preferred_height: u16 = child_size.height;
+        let content = self.layout.content_size_hint(&child_items(&self.children));
         let border = self.effective_border();
-
         let top_size = self.top_border_preferred_size();
         let bottom_size = self.bottom_border_preferred_size();
-        preferred_width = preferred_width.max(top_size.width).max(bottom_size.width);
-        preferred_height = preferred_height.saturating_add(if border.has_border() {
+        let top_extra = if border.has_border() {
             top_size.height.saturating_sub(1)
-                .saturating_add(bottom_size.height.saturating_sub(1))
         } else {
-            top_size.height.saturating_add(bottom_size.height)
-        });
-
-        if border.has_border() {
-            preferred_width = preferred_width.saturating_add(2);
-            preferred_height = preferred_height.saturating_add(2);
-        }
-
-        let preferred = self.size_constraint.apply_to(ComponentSize::new(
-            preferred_width.max(1),
-            preferred_height.max(1),
-        ));
-
-        let mut min = ComponentSize::new(1, 1);
-        if border.has_border() {
-            min.width = min.width.saturating_add(2);
-            min.height = min.height.saturating_add(2);
-        }
-        min.width = min.width.max(top_size.width).max(bottom_size.width);
-        min.height = min.height.saturating_add(if border.has_border() {
-            top_size.height.saturating_sub(1)
-                .saturating_add(bottom_size.height.saturating_sub(1))
+            top_size.height
+        };
+        let bottom_extra = if border.has_border() {
+            bottom_size.height.saturating_sub(1)
         } else {
-            top_size.height.saturating_add(bottom_size.height)
-        });
-        let min = self.size_constraint.apply_to(min);
+            bottom_size.height
+        };
+        let band_w = top_size.width.max(bottom_size.width);
 
-        SizeHint::new(min, preferred, None)
+        let add_overhead = |size: ComponentSize| ComponentSize::new(
+            size.width.max(band_w).saturating_add(border.width_overhead()),
+            size.height
+                .saturating_add(top_extra)
+                .saturating_add(bottom_extra)
+                .saturating_add(border.height_overhead()),
+        );
+
+        let preferred = self.size_constraint.apply_to({
+            let s = add_overhead(content.preferred);
+            ComponentSize::new(s.width.max(1), s.height.max(1))
+        });
+        let min = self.size_constraint.apply_to({
+            let s = add_overhead(content.min);
+            ComponentSize::new(s.width.max(1), s.height.max(1))
+        });
+        let max = content.max.map(|m| add_overhead(m));
+
+        SizeHint::new(min, preferred, max)
     }
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
     fn effective_border(&self) -> BorderStyle {
-        self.border
-            .visual()
-            .clone()
-            .with_theme_keys(
-                &Theme::default(),
-                &[THEME_PANE_BORDER_TYPE, crate::themes::THEME_BORDER_TYPE],
-            )
+        let theme = self.theme_binding.resolve(&Theme::default());
+        self.effective_border_with_theme(&theme)
+    }
+
+    fn effective_border_with_theme(&self, theme: &Theme) -> BorderStyle {
+        self.border.visual().clone().with_theme_keys(
+            theme,
+            &[THEME_PANE_BORDER_TYPE, crate::themes::THEME_BORDER_TYPE],
+        )
     }
 
     fn top_border_area(&self, area: Rect) -> Option<Rect> {

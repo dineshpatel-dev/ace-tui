@@ -19,6 +19,7 @@ use crate::components::scroll_pane::{
     ScrollActionKind, ScrollArrowHit, ScrollDragState, ScrollPaneState, ScrollTrackHit,
 };
 use crate::system::{EventBus, Id as CoreId, TooltipTarget};
+use crate::text::screen_width;
 use crate::themes::{
     Theme, THEME_BORDER, THEME_BORDER_FOCUS, THEME_NORMAL,
 };
@@ -193,6 +194,10 @@ impl<Id: Clone + Eq + Hash + 'static> TreeView<Id> {
     pub fn with_padding(mut self, padding: Padding) -> Self {
         self.state.padding = padding;
         self
+    }
+
+    pub fn with_no_border(self) -> Self {
+        self.with_border_type(BorderType::None, BorderPropagation::Local)
     }
 
     pub fn with_border_type(
@@ -828,23 +833,17 @@ impl<Id: Clone + Eq + Hash + 'static> Component for TreeView<Id> {
         let rows = self.flat_rows();
         let mut preferred_width = rows.iter().map(|row| row.width as u16).max().unwrap_or(1);
         let mut preferred_height = rows.len().min(u16::MAX as usize) as u16;
+        let border = self.chrome.visual();
         preferred_width = preferred_width
-            .saturating_add(self.state.padding.padding.left)
-            .saturating_add(self.state.padding.padding.right)
-            .saturating_add(self.state.padding.margin.left)
-            .saturating_add(self.state.padding.margin.right);
+            .saturating_add(self.state.padding.width_overhead())
+            .saturating_add(border.width_overhead());
         preferred_height = preferred_height
-            .saturating_add(self.state.padding.padding.top)
-            .saturating_add(self.state.padding.padding.bottom)
-            .saturating_add(self.state.padding.margin.top)
-            .saturating_add(self.state.padding.margin.bottom);
-        let mut min = ComponentSize::new(1, 1);
-        if self.chrome.visual().has_border() {
-            preferred_width = preferred_width.saturating_add(2);
-            preferred_height = preferred_height.saturating_add(2);
-            min.width = min.width.saturating_add(2);
-            min.height = min.height.saturating_add(2);
-        }
+            .saturating_add(self.state.padding.height_overhead())
+            .saturating_add(border.height_overhead());
+        let min = ComponentSize::new(
+            1u16.saturating_add(border.width_overhead()),
+            1u16.saturating_add(border.height_overhead()),
+        );
         let preferred = self
             .size_constraint
             .apply_to(ComponentSize::new(preferred_width.max(1), preferred_height.max(1)));
@@ -959,16 +958,13 @@ fn chevron_rect_for_row(
         return None;
     }
 
-    let chevron_width = row.chevron_prefix.trim_end().chars().count() as u16;
+    let chevron_width = screen_width(row.chevron_prefix.trim_end()).min(u16::MAX as usize) as u16;
     if chevron_width == 0 {
         return None;
     }
 
-    let chevron_start = row
-        .guide_prefix
-        .chars()
-        .count()
-        .saturating_add(row.branch_prefix.chars().count());
+    let chevron_start = screen_width(&row.guide_prefix)
+        .saturating_add(screen_width(&row.branch_prefix));
     let chevron_end = chevron_start.saturating_add(chevron_width as usize);
 
     if chevron_end <= x_offset {
@@ -1195,12 +1191,10 @@ fn flatten_nodes(
             chevron_prefix.push(' ');
         }
         chevron_prefix.push(' ');
-        let width = guide_prefix
-            .chars()
-            .count()
-            .saturating_add(branch_prefix.chars().count())
-            .saturating_add(chevron_prefix.chars().count())
-            .saturating_add(node.label.chars().count());
+        let width = screen_width(&guide_prefix)
+            .saturating_add(screen_width(&branch_prefix))
+            .saturating_add(screen_width(&chevron_prefix))
+            .saturating_add(screen_width(&node.label));
 
         rows.push(FlatTreeRow {
             id: node.id.clone(),

@@ -18,13 +18,15 @@ use crate::components::popup_list::{
 };
 use crate::components::select_box::{KeyValueModel, SelectDataModel, SelectRenderInfo, SelectWidthMode};
 use crate::system::{EventBus, Id as CoreId, TooltipBehavior, TooltipTarget};
+use crate::text::{clip_to_width, screen_width};
 use crate::themes::{
     Theme, THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_TYPE,
  THEME_NORMAL, THEME_PRIMARY,
 };
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentValue, EventResult, Focusable, GetValue,
-    HandleEvent, Identified, Render, SetValue, SizeConstraint, ThemeBinding, Themed, UiAction, UiRawEvent,
+    HandleEvent, Identified, Render, SetValue, SizeConstraint, ThemeBinding, Themed, UiAction,
+    UiActionPayload, UiComponentEvent, UiComponentType, UiRawEvent,
 };
 
 const DEFAULT_CHECKED_GLYPH: &str = "\u{2714} ";
@@ -163,6 +165,10 @@ impl<Id: Clone + Eq + Hash + 'static> SelectMultiple<Id> {
         self
     }
 
+    pub fn with_no_border(self) -> Self {
+        self.with_border_type(BorderType::None, BorderPropagation::Local)
+    }
+
     pub fn with_border_type(self, border_type: BorderType, propagation: BorderPropagation) -> Self {
         if matches!(propagation, BorderPropagation::OnlyInherited) {
             self
@@ -271,17 +277,17 @@ impl<Id: Clone + Eq + Hash + 'static> SelectMultiple<Id> {
         self.model
             .items
             .iter()
-            .map(|item| item.value.chars().count().saturating_add(3))
+            .map(|item| screen_width(&item.value).saturating_add(3))
             .max()
-            .unwrap_or_else(|| self.state.placeholder.chars().count().saturating_add(3))
+            .unwrap_or_else(|| screen_width(&self.state.placeholder).saturating_add(3))
     }
 
     fn desired_width(&self) -> u16 {
-        let display_width = self.display_text().chars().count();
+        let display_width = screen_width(&self.display_text());
         (self
             .max_row_width()
             .max(display_width)
-            .max(self.state.placeholder.chars().count())
+            .max(screen_width(&self.state.placeholder))
             .saturating_add(4))
             .min(u16::MAX as usize) as u16
     }
@@ -324,11 +330,14 @@ impl<Id: Clone + Eq + Hash + 'static> SelectMultiple<Id> {
             self.selected_keys.remove(&item.key)
         };
         if changed {
-            bus.publish(UiAction::SelectMultipleChanged {
+            bus.publish(UiAction::ComponentEvent {
+                component: UiComponentType::Select,
                 id: self.id.clone().into(),
-                item_key: item.key.clone(),
-                item_value: item.value.clone(),
-                selected,
+                event: UiComponentEvent::Select,
+                payload: UiActionPayload::default()
+                    .with_key(item.key.clone())
+                    .with_value(item.value.clone())
+                    .with_selected(selected),
             });
         }
         changed
@@ -553,11 +562,14 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectMulti
                 {
                     self.state.highlighted_index = index;
                     if let Some(item) = self.model.items.get(index) {
-                        bus.publish(UiAction::PopupHighlightChanged {
+                        bus.publish(UiAction::ComponentEvent {
+                            component: UiComponentType::Popup,
                             id: self.id.clone().into(),
-                            index,
-                            item_key: item.key.clone(),
-                            item_value: item.value.clone(),
+                            event: UiComponentEvent::HighlightChanged,
+                            payload: UiActionPayload::default()
+                                .with_index(index)
+                                .with_key(item.key.clone())
+                                .with_value(item.value.clone()),
                         });
                     }
                     return EventResult::Handled;
@@ -582,11 +594,14 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectMulti
                 {
                     self.state.highlighted_index = index;
                     if let Some(item) = self.model.items.get(index) {
-                        bus.publish(UiAction::PopupItemCommitted {
+                        bus.publish(UiAction::ComponentEvent {
+                            component: UiComponentType::Popup,
                             id: self.id.clone().into(),
-                            index,
-                            item_key: item.key.clone(),
-                            item_value: item.value.clone(),
+                            event: UiComponentEvent::ItemCommitted,
+                            payload: UiActionPayload::default()
+                                .with_index(index)
+                                .with_key(item.key.clone())
+                                .with_value(item.value.clone()),
                         });
                     }
                     self.toggle_highlighted(bus);
@@ -594,8 +609,11 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectMulti
                 }
                 if self.state.is_open {
                     self.state.is_open = false;
-                    bus.publish(UiAction::PopupClosed {
+                    bus.publish(UiAction::ComponentEvent {
+                        component: UiComponentType::Popup,
                         id: self.id.clone().into(),
+                        event: UiComponentEvent::Closed,
+                        payload: UiActionPayload::default(),
                     });
                     return EventResult::Bubble;
                 }
@@ -783,11 +801,11 @@ pub fn draw_select_multiple(
         };
         let reserved_chevron_width = chevron
             .as_ref()
-            .map(|value| value.chars().count().saturating_add(1) as u16)
+            .map(|value| screen_width(value).saturating_add(1).min(u16::MAX as usize) as u16)
             .unwrap_or(0);
         let txt_w = info.control_content.width.saturating_sub(reserved_chevron_width) as usize;
-        let clipped: String = value.chars().take(txt_w).collect();
-        let mut spans = vec![Span::styled(format!("{clipped:<txt_w$}"), state.text_style)];
+        let clipped = clip_to_width(&value, txt_w);
+        let mut spans = vec![Span::styled(format!("{}{}", clipped, " ".repeat(txt_w.saturating_sub(screen_width(&clipped)))), state.text_style)];
         if let Some(chevron) = chevron {
             spans.push(Span::styled(" ", state.text_style));
             spans.push(Span::styled(chevron, state.chevron_style));
@@ -833,10 +851,10 @@ pub fn draw_select_multiple(
             } else {
                 state.check_style.add_modifier(Modifier::DIM)
             };
-            let glyph_width = glyph.chars().count();
+            let glyph_width = screen_width(glyph);
             let text_width = row_w.saturating_sub(glyph_width.saturating_add(1));
-            let clipped_text: String = item.value.chars().take(text_width).collect();
-            let padded_text = format!("{clipped_text:<text_width$}");
+            let clipped_text = clip_to_width(&item.value, text_width);
+            let padded_text = format!("{}{}", clipped_text, " ".repeat(text_width.saturating_sub(screen_width(&clipped_text))));
             let glyph_style = if index == state.highlighted_index {
                 state
                     .check_style

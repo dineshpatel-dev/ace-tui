@@ -151,4 +151,12 @@ impl HandleEvent for StackedPane {
             w.handle_action(action);
         }
     }
+
+    fn drain_actions(&mut self) -> Vec<UiAction> {
+        if let Some(w) = self.active_widget_mut() {
+            w.drain_actions()
+        } else {
+            Vec::new()
+        }
+    }
 }

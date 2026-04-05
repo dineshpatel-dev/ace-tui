@@ -2,7 +2,7 @@ use std::hash::Hash;
 
 use ratatui::layout::Rect;
 
-use crate::traits::ComponentSize;
+use crate::traits::{ComponentSize, SizeHint};
 use crate::traits::WidgetNode;
 
 use super::{Layout, LayoutItem};
@@ -141,14 +141,21 @@ impl<Id: Clone + Eq + Hash + 'static> Layout<Id> for BorderRowLayout<Id> {
         areas
     }
 
-    fn preferred_size(&self, children: &[LayoutItem<Id>]) -> ComponentSize {
-        ComponentSize::new(
-            group_width(children, self.gap),
-            children
-                .iter()
-                .map(|child| child.size_hint.preferred.height)
-                .max()
-                .unwrap_or(0),
+    fn content_size_hint(&self, children: &[LayoutItem<Id>]) -> SizeHint {
+        let all_have_max = !children.is_empty() && children.iter().all(|c| c.size_hint.max.is_some());
+        SizeHint::new(
+            ComponentSize::new(
+                group_width_from(children, self.gap, |h| h.min.width),
+                children.iter().map(|c| c.size_hint.min.height).max().unwrap_or(0),
+            ),
+            ComponentSize::new(
+                group_width(children, self.gap),
+                children.iter().map(|c| c.size_hint.preferred.height).max().unwrap_or(0),
+            ),
+            all_have_max.then(|| ComponentSize::new(
+                group_width_from(children, self.gap, |h| h.max.unwrap().width),
+                children.iter().map(|c| c.size_hint.max.unwrap().height).max().unwrap_or(0),
+            )),
         )
     }
 
@@ -166,12 +173,20 @@ impl<Id: Clone + Eq + Hash + 'static> Layout<Id> for BorderRowLayout<Id> {
 }
 
 fn group_width<Id: Clone + Eq + Hash>(children: &[impl std::borrow::Borrow<LayoutItem<Id>>], gap: u16) -> u16 {
+    group_width_from(children, gap, |h| h.preferred.width)
+}
+
+fn group_width_from<Id: Clone + Eq + Hash>(
+    children: &[impl std::borrow::Borrow<LayoutItem<Id>>],
+    gap: u16,
+    width_of: impl Fn(&SizeHint) -> u16,
+) -> u16 {
     let mut width: u16 = 0;
     for (index, child) in children.iter().enumerate() {
         if index > 0 {
             width = width.saturating_add(gap);
         }
-        width = width.saturating_add(child.borrow().size_hint.preferred.width);
+        width = width.saturating_add(width_of(&child.borrow().size_hint));
     }
     width
 }

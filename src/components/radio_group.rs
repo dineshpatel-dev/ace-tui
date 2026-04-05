@@ -9,6 +9,7 @@ use crate::components::border::{
     BorderPropagation, BorderStyle, BorderType, ControlChrome,
 };
 use crate::system::{EventBus, Id as CoreId};
+use crate::text::screen_width;
 use crate::themes::{
     Theme, ThemeScope, THEME_BORDER, THEME_BORDER_FOCUS,
     THEME_FOCUS_MODIFIERS, THEME_NORMAL, THEME_PRIMARY, THEME_PRIMARY_FOCUS, THEME_SECONDARY,
@@ -140,6 +141,10 @@ impl<Id: Clone + Eq + Hash + 'static> RadioGroup<Id> {
         self
     }
 
+    pub fn with_no_border(self) -> Self {
+        self.with_border_type(BorderType::None, BorderPropagation::Local)
+    }
+
     pub fn with_border_type(
         mut self,
         border_type: BorderType,
@@ -254,7 +259,7 @@ impl<Id: Clone + Eq + Hash + 'static> RadioGroup<Id> {
         } else {
             self.theme_scope.text_or(&Theme::default(), "glyph.default.glyph", DEFAULT_RADIO_UNSELECTED)
         };
-        (glyph.chars().count() + LABEL_GAP as usize + item.label.chars().count())
+        (screen_width(&glyph) + LABEL_GAP as usize + screen_width(&item.label))
             .min(u16::MAX as usize) as u16
     }
 
@@ -613,7 +618,7 @@ impl<Id: Clone + Eq + Hash + 'static> Render for RadioGroup<Id> {
             }
 
             buf.set_stringn(rect.x, rect.y, &glyph, rect.width as usize, glyph_style);
-            let glyph_width = glyph.chars().count() as u16;
+            let glyph_width = screen_width(&glyph).min(u16::MAX as usize) as u16;
             if rect.width > glyph_width {
                 buf.set_stringn(
                     rect.x.saturating_add(glyph_width),
@@ -667,10 +672,9 @@ fn size_hint(&self) -> crate::traits::SizeHint {
             }
         };
 
-        if self.chrome.visual().has_border() {
-            width = width.saturating_add(2);
-            height = height.saturating_add(2);
-        }
+        let border = self.chrome.visual();
+        width = width.saturating_add(border.width_overhead());
+        height = height.saturating_add(border.height_overhead());
 
         self.size_constraint.apply_to(ComponentSize::new(width.max(1), height.max(1)))
     

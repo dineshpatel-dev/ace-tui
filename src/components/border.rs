@@ -10,6 +10,7 @@ use ratatui::widgets::Paragraph;
 use ratatui::widgets::{Block, BorderType as RatatuiBorderType, Borders, Widget as RatatuiWidget};
 
 use crate::layouts::{BorderRowLayout, Layout, LayoutItem};
+use crate::text::screen_width;
 use crate::themes::{Theme, THEME_BORDER_TYPE};
 use crate::traits::{ComponentContext, ComponentSize, HorizontalGradient, SizeHint, Widget, WidgetNode};
 use crate::themes::{
@@ -255,6 +256,16 @@ impl BorderStyle {
         self.has_border()
     }
 
+    /// Extra width consumed by the border (left + right walls).
+    pub fn width_overhead(&self) -> u16 {
+        if self.has_border() { 2 } else { 0 }
+    }
+
+    /// Extra height consumed by the border (top + bottom walls).
+    pub fn height_overhead(&self) -> u16 {
+        if self.has_border() { 2 } else { 0 }
+    }
+
     pub fn style(&self) -> Style {
         self.style
     }
@@ -473,7 +484,7 @@ impl<Id: Clone + Eq + Hash + 'static> ControlChrome<Id> {
         let mut visual = self.border.visual().clone();
         if let Some(prefix) = &self.theme_key_prefix {
             let key = format!("{prefix}.type");
-            visual = visual.with_theme_keys(theme, &[key.as_str(), THEME_BORDER_TYPE]);
+            visual = visual.with_theme_keys(theme, &[key.as_str()]);
         } else {
             visual = visual.with_theme(theme);
         }
@@ -1025,7 +1036,7 @@ impl<Id: Clone + Eq + Hash + 'static> ComponentBorder<Id> {
             items.push(LayoutItem {
                 id: Self::TITLE_LAYOUT_ID,
                 size_hint: SizeHint::fixed(ComponentSize::new(
-                    text.chars().count().min(u16::MAX as usize) as u16,
+                    screen_width(text).min(u16::MAX as usize) as u16,
                     1,
                 )),
             });

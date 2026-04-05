@@ -137,6 +137,10 @@ impl<Id: Clone + Eq + Hash + 'static> ProgressBar<Id> {
         self
     }
 
+    pub fn with_no_border(self) -> Self {
+        self.with_border_type(BorderType::None, BorderPropagation::Local)
+    }
+
     pub fn with_border_type(
         mut self,
         border_type: BorderType,
@@ -273,20 +277,15 @@ impl<Id: Clone + Eq + Hash + 'static> Render for ProgressBar<Id> {
 impl<Id: Clone + Eq + Hash + 'static> Component for ProgressBar<Id> {
 fn size_hint(&self) -> crate::traits::SizeHint {
         crate::traits::SizeHint::fixed({
+        let border = self.chrome.visual();
         let mut height = 1u16
-            .saturating_add(self.state.padding.padding.top)
-            .saturating_add(self.state.padding.padding.bottom)
-            .saturating_add(self.state.padding.margin.top)
-            .saturating_add(self.state.padding.margin.bottom);
-        let mut width = 12u16
-            .saturating_add(self.state.padding.padding.left)
-            .saturating_add(self.state.padding.padding.right)
-            .saturating_add(self.state.padding.margin.left)
-            .saturating_add(self.state.padding.margin.right);
+            .saturating_add(self.state.padding.height_overhead());
+        let width = 12u16
+            .saturating_add(self.state.padding.width_overhead())
+            .saturating_add(border.width_overhead());
 
-        if self.chrome.visual().has_border() {
-            width = width.saturating_add(2);
-            height = height.saturating_add(2);
+        if border.has_border() {
+            height = height.saturating_add(border.height_overhead());
         } else if self.chrome.border().title_text().is_some() {
             height = height.saturating_add(1);
         }

@@ -22,6 +22,7 @@ use crate::themes::{
     Theme, THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_TYPE, THEME_NORMAL,
     THEME_PRIMARY, THEME_SECONDARY,
 };
+use crate::text::screen_width;
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentValue, ComponentVisuals, EventResult,
     Focusable, GetValue, HandleEvent, Identified, Render, RenderBuffer, SetValue, SizeConstraint,
@@ -64,6 +65,15 @@ pub struct ListViewState {
     pub selection_render: SelectionRender,
 }
 
+#[derive(Clone, Default)]
+struct ListMetricsCache {
+    entry_heights: Vec<usize>,
+    entry_starts: Vec<usize>,
+    total_visual_rows: usize,
+    max_content_width: usize,
+    dirty: bool,
+}
+
 #[derive(Clone)]
 pub struct ListView<Id: Clone + Eq + Hash + 'static> {
     id: Id,
@@ -75,6 +85,7 @@ pub struct ListView<Id: Clone + Eq + Hash + 'static> {
     scroll_drag: Option<ScrollDragState>,
     theme_binding: ThemeBinding,
     border_type_override: bool,
+    metrics_cache: RefCell<ListMetricsCache>,
 }
 
 const VIS_SELECTED_STYLE: &str = "selected_style";
@@ -106,6 +117,7 @@ impl<Id: Clone + Eq + Hash + 'static> ListView<Id> {
             scroll_drag: None,
             theme_binding: ThemeBinding::default(),
             border_type_override: false,
+            metrics_cache: RefCell::new(ListMetricsCache { dirty: true, ..ListMetricsCache::default() }),
         }
     }
 
@@ -122,16 +134,19 @@ impl<Id: Clone + Eq + Hash + 'static> ListView<Id> {
 
     pub fn with_rows(mut self, rows: Vec<String>) -> Self {
         self.state.rows = rows.into_iter().map(ListEntry::Text).collect();
+        self.invalidate_metrics_cache();
         self
     }
 
     pub fn with_entries(mut self, rows: Vec<ListEntry>) -> Self {
         self.state.rows = rows;
+        self.invalidate_metrics_cache();
         self
     }
 
     pub fn set_entries(&mut self, rows: Vec<ListEntry>) {
         self.state.rows = rows;
+        self.invalidate_metrics_cache();
         if let Some(selected) = self.state.selected
             && selected >= self.state.rows.len()
         {
@@ -147,12 +162,17 @@ impl<Id: Clone + Eq + Hash + 'static> ListView<Id> {
 
     pub fn with_selection_render(mut self, selection_render: SelectionRender) -> Self {
         self.state.selection_render = selection_render;
+        self.invalidate_metrics_cache();
         self
     }
 
     pub fn with_padding(mut self, padding: Padding) -> Self {
         self.state.padding = padding;
         self
+    }
+
+    pub fn with_no_border(self) -> Self {
+        self.with_border_type(BorderType::None, BorderPropagation::Local)
     }
 
     pub fn with_border_type(
@@ -188,8 +208,9 @@ impl<Id: Clone + Eq + Hash + 'static> ListView<Id> {
 
     pub fn tooltip_at(&self, area: ratatui::layout::Rect, column: u16, row: u16) -> Option<TooltipTarget<Id>> {
         let border = self.chrome.visual().clone();
-        let index = list_row_index_from_point(area, &self.state, &border, column, row)?;
-        let entry_area = entry_body_area(area, &self.state, &border, index)?;
+        let metrics = self.metrics();
+        let index = list_row_index_from_point(area, &self.state, &border, &metrics, column, row)?;
+        let entry_area = entry_body_area(area, &self.state, &border, &metrics, index)?;
         let text = match self.state.rows.get(index)? {
             ListEntry::Text(text) => text.clone(),
             ListEntry::Component(_) => return None,
@@ -204,9 +225,54 @@ impl<Id: Clone + Eq + Hash + 'static> ListView<Id> {
             column: None,
         })
     }
+
+    fn invalidate_metrics_cache(&self) {
+        self.metrics_cache.borrow_mut().dirty = true;
+    }
+
+    fn metrics(&self) -> ListMetricsCache {
+        if !self.metrics_cache.borrow().dirty {
+            return self.metrics_cache.borrow().clone();
+        }
+
+        let marker = marker_width(&self.state.selection_render);
+        let mut entry_heights = Vec::with_capacity(self.state.rows.len());
+        let mut entry_starts = Vec::with_capacity(self.state.rows.len());
+        let mut offset = 0usize;
+        let mut max_content_width = 0usize;
+
+        for entry in &self.state.rows {
+            entry_starts.push(offset);
+            let height = match entry {
+                ListEntry::Text(_) => 1,
+                ListEntry::Component(component) => {
+                    component.borrow().size_hint().preferred.height.max(1) as usize
+                }
+            };
+            let width = match entry {
+                ListEntry::Text(text) => screen_width(text),
+                ListEntry::Component(component) => {
+                    component.borrow().size_hint().preferred.width as usize
+                }
+            };
+            max_content_width = max_content_width.max(marker.saturating_add(width));
+            entry_heights.push(height);
+            offset = offset.saturating_add(height);
+        }
+
+        let next = ListMetricsCache {
+            entry_heights,
+            entry_starts,
+            total_visual_rows: offset,
+            max_content_width,
+            dirty: false,
+        };
+        *self.metrics_cache.borrow_mut() = next.clone();
+        next
+    }
 }
 
-pub fn draw_list_view(
+fn draw_list_view(
     frame: &mut Frame,
     area: ratatui::layout::Rect,
     state: &ListViewState,
@@ -214,6 +280,8 @@ pub fn draw_list_view(
     theme: &Theme,
     border: &BorderStyle,
     title: &str,
+    focused: bool,
+    metrics: &ListMetricsCache,
 ) {
     let outer = inset_rect(area, state.padding.margin);
     if outer.width == 0 || outer.height == 0 {
@@ -233,10 +301,9 @@ pub fn draw_list_view(
     }
 
     let marker_width = marker_width(&state.selection_render);
-    let entry_heights = entry_heights(&state.rows);
-    let pane = list_scroll_pane_state(state, &entry_heights, marker_width)
+    let pane = list_scroll_pane_state(state, metrics, marker_width)
         .with_window_size(content.height as usize, content.width as usize)
-        .with_theme(theme, false);
+        .with_theme(theme, focused);
 
     let (start, end) = pane.visible_range();
     let rows_status = format!(
@@ -244,8 +311,8 @@ pub fn draw_list_view(
         if state.rows.is_empty() {
             "0-0".to_string()
         } else {
-            let start_entry = entry_index_at_visual_row(&entry_heights, start).unwrap_or(0) + 1;
-            let end_entry = entry_index_at_visual_row(&entry_heights, end.saturating_sub(1))
+            let start_entry = entry_index_at_visual_row(metrics, start).unwrap_or(0) + 1;
+            let end_entry = entry_index_at_visual_row(metrics, end.saturating_sub(1))
                 .map(|idx| idx + 1)
                 .unwrap_or(0);
             format!("{start_entry}-{end_entry}")
@@ -267,8 +334,8 @@ pub fn draw_list_view(
         let x_width = x_range.1.saturating_sub(x_range.0);
         let mut cursor_y = content_area.y;
         for (index, entry) in state.rows.iter().enumerate() {
-            let entry_start = visual_row_start(&entry_heights, index);
-            let entry_height = entry_heights[index];
+            let entry_start = visual_row_start(metrics, index);
+            let entry_height = metrics.entry_heights[index];
             let entry_end = entry_start.saturating_add(entry_height);
             if entry_end <= start || entry_start >= end {
                 continue;
@@ -412,32 +479,32 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
             }
             UiRawEvent::ScrollUp { .. } => {
                 let marker_width = marker_width(&self.state.selection_render);
-                let entry_heights = entry_heights(&self.state.rows);
-                let pane = list_scroll_pane_state(&self.state, &entry_heights, marker_width);
+                let metrics = self.metrics();
+                let pane = list_scroll_pane_state(&self.state, &metrics, marker_width);
                 bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Up, 3));
                 self.state.scroll = self.state.scroll.saturating_sub(3);
                 EventResult::Handled
             }
             UiRawEvent::ScrollDown { .. } => {
                 let marker_width = marker_width(&self.state.selection_render);
-                let entry_heights = entry_heights(&self.state.rows);
-                let pane = list_scroll_pane_state(&self.state, &entry_heights, marker_width);
+                let metrics = self.metrics();
+                let pane = list_scroll_pane_state(&self.state, &metrics, marker_width);
                 bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Down, 3));
                 self.state.scroll = self.state.scroll.saturating_add(3);
                 EventResult::Handled
             }
             UiRawEvent::ScrollLeft { .. } => {
                 let marker_width = marker_width(&self.state.selection_render);
-                let entry_heights = entry_heights(&self.state.rows);
-                let pane = list_scroll_pane_state(&self.state, &entry_heights, marker_width);
+                let metrics = self.metrics();
+                let pane = list_scroll_pane_state(&self.state, &metrics, marker_width);
                 bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Left, 3));
                 self.state.x_scroll = self.state.x_scroll.saturating_sub(3);
                 EventResult::Handled
             }
             UiRawEvent::ScrollRight { .. } => {
                 let marker_width = marker_width(&self.state.selection_render);
-                let entry_heights = entry_heights(&self.state.rows);
-                let pane = list_scroll_pane_state(&self.state, &entry_heights, marker_width);
+                let metrics = self.metrics();
+                let pane = list_scroll_pane_state(&self.state, &metrics, marker_width);
                 bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Right, 3));
                 self.state.x_scroll = self.state.x_scroll.saturating_add(3);
                 EventResult::Handled
@@ -446,8 +513,8 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
                 let border = self.chrome.visual().clone();
                 if let Some(content) = list_content_area(area, &self.state, &border) {
                     let marker_width = marker_width(&self.state.selection_render);
-                    let entry_heights = entry_heights(&self.state.rows);
-                    let pane = list_scroll_pane_state(&self.state, &entry_heights, marker_width)
+                    let metrics = self.metrics();
+                    let pane = list_scroll_pane_state(&self.state, &metrics, marker_width)
                         .with_window_size(content.height as usize, content.width as usize);
                     if scroll_corner_hit(content, &pane, column, row) {
                         bus.publish(build_scroll_action(&self.id, &pane, ScrollActionKind::Down));
@@ -557,11 +624,12 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
                 }
 
                 let border = self.chrome.visual().clone();
+                let metrics = self.metrics();
                 if let Some(index) =
-                    list_row_index_from_point(area, &self.state, &border, column, row)
+                    list_row_index_from_point(area, &self.state, &border, &metrics, column, row)
                 {
                     self.set_selected(Some(index), bus);
-                    if let Some(body_area) = entry_body_area(area, &self.state, &border, index)
+                    if let Some(body_area) = entry_body_area(area, &self.state, &border, &metrics, index)
                         && let ListEntry::Component(component) = &self.state.rows[index]
                     {
                         let child_result = component
@@ -584,8 +652,8 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
                     return EventResult::Bubble;
                 };
                 let marker_width = marker_width(&self.state.selection_render);
-                let entry_heights = entry_heights(&self.state.rows);
-                let pane = list_scroll_pane_state(&self.state, &entry_heights, marker_width)
+                let metrics = self.metrics();
+                let pane = list_scroll_pane_state(&self.state, &metrics, marker_width)
                     .with_window_size(content.height as usize, content.width as usize);
                 if let Some(offset) = drag_scroll_to_offset(content, &pane, drag, column, row) {
                     match drag.target {
@@ -617,8 +685,8 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
             UiRawEvent::MouseUp { .. } => {
                 if let Some(drag) = self.scroll_drag {
                     let marker_width = marker_width(&self.state.selection_render);
-                    let entry_heights = entry_heights(&self.state.rows);
-                    let pane = list_scroll_pane_state(&self.state, &entry_heights, marker_width);
+                    let metrics = self.metrics();
+                    let pane = list_scroll_pane_state(&self.state, &metrics, marker_width);
                     bus.publish(build_scroll_action(
                         &self.id,
                         &pane,
@@ -637,8 +705,9 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
             }
             UiRawEvent::MouseMove { column, row } => {
                 let border = self.chrome.visual().clone();
+                let metrics = self.metrics();
                 self.state.hovered_row =
-                    list_row_index_from_point(area, &self.state, &border, column, row);
+                    list_row_index_from_point(area, &self.state, &border, &metrics, column, row);
                 if self.state.hovered_row.is_some() {
                     EventResult::Handled
                 } else {
@@ -659,6 +728,16 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
         }
     }
 
+    fn drain_actions(&mut self) -> Vec<crate::traits::UiAction> {
+        let mut actions = Vec::new();
+        for entry in &self.state.rows {
+            if let ListEntry::Component(component) = entry {
+                actions.extend(component.borrow_mut().drain_actions());
+            }
+        }
+        actions
+    }
+
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Render for ListView<Id> {
@@ -672,11 +751,22 @@ impl<Id: Clone + Eq + Hash + 'static> Render for ListView<Id> {
         let resolved_theme = resolved.theme_binding.resolve(&ctx.theme);
         resolved.apply_theme_to_self(resolved_theme.clone());
         let state = resolved.state.clone();
+        let metrics = resolved.metrics();
         let border = resolved
             .chrome
             .resolved_visual(&resolved_theme, resolved.focused, false);
         let title = resolved.chrome.border().title_text().unwrap_or("");
-        draw_list_view(frame, area, &state, &self.visuals, &resolved_theme, &border, title);
+        draw_list_view(
+            frame,
+            area,
+            &state,
+            &self.visuals,
+            &resolved_theme,
+            &border,
+            title,
+            self.focused,
+            &metrics,
+        );
     }
 }
 
@@ -706,7 +796,8 @@ impl<Id: Clone + Eq + Hash + 'static> ListView<Id> {
             return EventResult::Bubble;
         };
         let border = self.chrome.visual().clone();
-        let Some(body_area) = entry_body_area(area, &self.state, &border, index) else {
+        let metrics = self.metrics();
+        let Some(body_area) = entry_body_area(area, &self.state, &border, &metrics, index) else {
             return EventResult::Bubble;
         };
         let Some(ListEntry::Component(component)) = self.state.rows.get(index) else {
@@ -729,46 +820,27 @@ impl<Id: Clone + Eq + Hash + 'static> ListView<Id> {
 impl<Id: Clone + Eq + Hash + 'static> Component for ListView<Id> {
     fn size_hint(&self) -> SizeHint {
         let marker = marker_width(&self.state.selection_render);
-        let row_width = self
-            .state
-            .rows
-            .iter()
-            .map(|row| entry_width(row, marker))
-            .max()
-            .unwrap_or(0)
-            .min(u16::MAX as usize) as u16;
-        let row_height = total_visual_rows(&entry_heights(&self.state.rows))
-            .min(u16::MAX as usize) as u16;
-        let border_extra = if self.chrome.visual().has_border() { 2 } else { 0 };
-        let min_height = if self.chrome.visual().has_border() { 3 } else { 1 };
+        let metrics = self.metrics();
+        let row_width = metrics.max_content_width.min(u16::MAX as usize) as u16;
+        let row_height = total_visual_rows(&metrics).min(u16::MAX as usize) as u16;
+        let border = self.chrome.visual();
+        let min_height = 1u16.saturating_add(border.height_overhead());
         let preferred = self.size_constraint.apply_to(ComponentSize::new(
             row_width
-                .saturating_add(self.state.padding.padding.left)
-                .saturating_add(self.state.padding.padding.right)
-                .saturating_add(self.state.padding.margin.left)
-                .saturating_add(self.state.padding.margin.right)
-                .saturating_add(border_extra),
+                .saturating_add(self.state.padding.width_overhead())
+                .saturating_add(border.width_overhead()),
             row_height
-                .saturating_add(self.state.padding.padding.top)
-                .saturating_add(self.state.padding.padding.bottom)
-                .saturating_add(self.state.padding.margin.top)
-                .saturating_add(self.state.padding.margin.bottom)
-                .saturating_add(border_extra)
+                .saturating_add(self.state.padding.height_overhead())
+                .saturating_add(border.height_overhead())
                 .max(min_height),
         ));
         let min = self.size_constraint.apply_to(ComponentSize::new(
             (marker as u16)
-                .saturating_add(self.state.padding.padding.left)
-                .saturating_add(self.state.padding.padding.right)
-                .saturating_add(self.state.padding.margin.left)
-                .saturating_add(self.state.padding.margin.right)
-                .saturating_add(border_extra)
+                .saturating_add(self.state.padding.width_overhead())
+                .saturating_add(border.width_overhead())
                 .saturating_add(1),
             min_height
-                .saturating_add(self.state.padding.padding.top)
-                .saturating_add(self.state.padding.padding.bottom)
-                .saturating_add(self.state.padding.margin.top)
-                .saturating_add(self.state.padding.margin.bottom),
+                .saturating_add(self.state.padding.height_overhead()),
         ));
         SizeHint::new(min, preferred, None)
     }
@@ -820,7 +892,7 @@ impl<Id: Clone + Eq + Hash + 'static> GetValue for ListView<Id> {
 fn marker_width(selection_render: &SelectionRender) -> usize {
     match selection_render {
         SelectionRender::Marker { selected, unselected } => {
-            selected.chars().count().max(unselected.chars().count())
+            screen_width(selected).max(screen_width(unselected))
         }
         SelectionRender::HighlightRow => 0,
     }
@@ -873,46 +945,29 @@ fn slice_display(s: &str, start: usize, width: usize) -> String {
     s.chars().skip(start).take(width).collect()
 }
 
-fn entry_width(entry: &ListEntry, marker_width: usize) -> usize {
-    marker_width
-        + match entry {
-            ListEntry::Text(text) => text.chars().count(),
-            ListEntry::Component(component) => component.borrow().size_hint().preferred.width as usize,
-        }
+fn total_visual_rows(metrics: &ListMetricsCache) -> usize {
+    metrics.total_visual_rows
 }
 
-fn entry_heights(entries: &[ListEntry]) -> Vec<usize> {
-    entries
-        .iter()
-        .map(|entry| match entry {
-            ListEntry::Text(_) => 1,
-            ListEntry::Component(component) => component.borrow().size_hint().preferred.height.max(1) as usize,
-        })
-        .collect()
+fn visual_row_start(metrics: &ListMetricsCache, entry_index: usize) -> usize {
+    metrics.entry_starts.get(entry_index).copied().unwrap_or(0)
 }
 
-fn total_visual_rows(entry_heights: &[usize]) -> usize {
-    entry_heights.iter().sum()
-}
-
-fn visual_row_start(entry_heights: &[usize], entry_index: usize) -> usize {
-    entry_heights.iter().take(entry_index).sum()
-}
-
-fn entry_index_at_visual_row(entry_heights: &[usize], visual_row: usize) -> Option<usize> {
-    let mut offset = 0usize;
-    for (index, height) in entry_heights.iter().copied().enumerate() {
-        if visual_row < offset.saturating_add(height) {
-            return Some(index);
-        }
-        offset = offset.saturating_add(height);
+fn entry_index_at_visual_row(metrics: &ListMetricsCache, visual_row: usize) -> Option<usize> {
+    if metrics.entry_starts.is_empty() {
+        return None;
     }
-    None
+    match metrics.entry_starts.binary_search(&visual_row) {
+        Ok(index) => Some(index),
+        Err(next_index) => next_index.checked_sub(1).filter(|&index| {
+            visual_row < metrics.entry_starts[index].saturating_add(metrics.entry_heights[index])
+        }),
+    }
 }
 
 fn compose_title_line(left: &str, right: &str, width: usize) -> String {
-    let left_len = left.chars().count();
-    let right_len = right.chars().count();
+    let left_len = screen_width(left);
+    let right_len = screen_width(right);
     if width <= left_len + 1 + right_len {
         return format!("{left} {right}");
     }
@@ -920,10 +975,11 @@ fn compose_title_line(left: &str, right: &str, width: usize) -> String {
     format!("{left}{}{right}", "\u{2500}".repeat(gap))
 }
 
-pub fn list_row_index_from_point(
+fn list_row_index_from_point(
     area: ratatui::layout::Rect,
     state: &ListViewState,
     border: &BorderStyle,
+    metrics: &ListMetricsCache,
     x: u16,
     y: u16,
 ) -> Option<usize> {
@@ -936,8 +992,7 @@ pub fn list_row_index_from_point(
         return None;
     }
     let marker_width = marker_width(&state.selection_render);
-    let heights = entry_heights(&state.rows);
-    let pane = list_scroll_pane_state(state, &heights, marker_width)
+    let pane = list_scroll_pane_state(state, metrics, marker_width)
         .with_window_size(content.height as usize, content.width as usize);
     let rects = compute_scrollbar_rects(content, &pane);
     let content_w = rects
@@ -957,13 +1012,14 @@ pub fn list_row_index_from_point(
     let row = (y - content.y) as usize;
     let effective = pane.with_window_size(content_h as usize, content_w as usize);
     let visual_row = effective.visible_range().0.saturating_add(row);
-    entry_index_at_visual_row(&heights, visual_row)
+    entry_index_at_visual_row(metrics, visual_row)
 }
 
 fn entry_body_area(
     area: ratatui::layout::Rect,
     state: &ListViewState,
     border: &BorderStyle,
+    metrics: &ListMetricsCache,
     entry_index: usize,
 ) -> Option<ratatui::layout::Rect> {
     let outer = inset_rect(area, state.padding.margin);
@@ -975,9 +1031,8 @@ fn entry_body_area(
         return None;
     }
     let marker_w = marker_width(&state.selection_render) as u16;
-    let heights = entry_heights(&state.rows);
-    let start = visual_row_start(&heights, entry_index) as u16;
-    let height = heights.get(entry_index).copied().unwrap_or(0) as u16;
+    let start = visual_row_start(metrics, entry_index) as u16;
+    let height = metrics.entry_heights.get(entry_index).copied().unwrap_or(0) as u16;
     if height == 0 {
         return None;
     }
@@ -997,20 +1052,15 @@ fn entry_body_area(
 
 fn list_scroll_pane_state(
     state: &ListViewState,
-    entry_heights: &[usize],
+    metrics: &ListMetricsCache,
     marker_width: usize,
 ) -> ScrollPaneState {
     ScrollPaneState {
         offset: state.scroll,
-        total_items: total_visual_rows(entry_heights),
+        total_items: total_visual_rows(metrics),
         window_items: 0,
         x_offset: state.x_scroll,
-        total_cols: state
-            .rows
-            .iter()
-            .map(|entry| entry_width(entry, marker_width))
-            .max()
-            .unwrap_or(0),
+        total_cols: metrics.max_content_width.max(marker_width),
         window_cols: 0,
         rail_style: Style::default(),
         thumb_style: Style::default().add_modifier(Modifier::BOLD),

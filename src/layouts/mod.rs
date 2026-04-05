@@ -17,7 +17,7 @@ use crate::themes::Theme;
 
 pub use self::border::{BorderLayout, BorderRegion};
 pub use self::border_row::{BorderRowLayout, BorderRowRegion};
-pub use self::flex::{FlexDirection, FlexJustify, FlexLayout};
+pub use self::flex::{FlexCross, FlexDirection, FlexJustify, FlexLayout};
 pub use self::flow::FlowLayout;
 pub use self::grid::{GridCell, GridLayout};
 pub use self::split::{SplitDirection, SplitLayout};
@@ -42,7 +42,10 @@ where
     fn child_areas(&self, area: Rect, children: &[LayoutItem<Id>]) -> Vec<(Id, Rect)>
     where
         Id: Clone;
-    fn preferred_size(&self, children: &[LayoutItem<Id>]) -> ComponentSize;
+    fn content_size_hint(&self, children: &[LayoutItem<Id>]) -> SizeHint;
+    fn preferred_size(&self, children: &[LayoutItem<Id>]) -> ComponentSize {
+        self.content_size_hint(children).preferred
+    }
     fn mouse_down(
         &mut self,
         _area: Rect,

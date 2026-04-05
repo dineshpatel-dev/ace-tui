@@ -11,7 +11,8 @@ use crate::system::{EventBus, Id as CoreId};
 use crate::themes::{Theme, THEME_BORDER, THEME_BORDER_FOCUS};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent, Identified,
-    Render, SizeConstraint, SizeHint, ThemeBinding, Themed, UiAction, UiRawEvent, Widget,
+    Render, SizeConstraint, SizeHint, ThemeBinding, Themed, UiAction, UiComponentEvent,
+    UiComponentType, UiRawEvent, Widget,
 };
 
 // ---------------------------------------------------------------------------
@@ -117,7 +118,7 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> TabbedPane<Id> {
             tab_band: TabBand::new(tabs_id.clone()),
             stack: StackedPane::new(panes_id),
             tabs_id,
-            border: BorderStyle::new().with_border_type(BorderType::Rounded),
+            border: BorderStyle::new().with_border_type(BorderType::None),
             tab_frame_border: None,
             focused: false,
             size_constraint: SizeConstraint::default(),
@@ -126,11 +127,16 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> TabbedPane<Id> {
     }
 
     /// Set the tab band style.  `Raised` automatically injects a `TabFrameBorder`
-    /// so the outer border matches the open-top visual.
+    /// so the outer border matches the open-top visual.  `Underline` removes the
+    /// outer border entirely — the accent line is the only visual frame.
     pub fn with_tab_style(mut self, style: TabBandStyle) -> Self {
         if style == TabBandStyle::Raised {
             let bt = self.border.border_type();
             self.tab_frame_border = Some(TabFrameBorder::new(bt));
+        } else if style == TabBandStyle::Underline {
+            self.tab_frame_border = None;
+            // Force no border so the theme cannot restore it.
+            self.border = BorderStyle::new().with_border_type(BorderType::None);
         } else {
             self.tab_frame_border = None;
         }
@@ -151,6 +157,10 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> TabbedPane<Id> {
         }
         self.border = border;
         self
+    }
+
+    pub fn with_no_border(self) -> Self {
+        self.with_border(BorderStyle::new().with_border_type(BorderType::None))
     }
 
     pub fn with_width(mut self, w: u16) -> Self {
@@ -401,12 +411,26 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for TabbedPane<
     }
 
     fn handle_action(&mut self, action: &UiAction) {
-        if let UiAction::TabSelected { id, tab_id } = action {
-            if id == &self.tabs_id {
+        if let UiAction::ComponentEvent {
+            id,
+            component: UiComponentType::TabBand,
+            event: UiComponentEvent::Selected,
+            payload,
+        } = action
+        {
+            if id == &self.tabs_id
+                && let Some(tab_id) = payload.item_id.as_ref()
+            {
                 self.stack.set_active_by_id(tab_id);
             }
         }
         self.tab_band.handle_action(action);
         self.stack.handle_action(action);
+    }
+
+    fn drain_actions(&mut self) -> Vec<UiAction> {
+        let mut actions = self.tab_band.drain_actions();
+        actions.extend(self.stack.drain_actions());
+        actions
     }
 }

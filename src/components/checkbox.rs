@@ -14,6 +14,7 @@ use crate::components::border::{
     BorderPropagation, BorderStyle, BorderType, ControlChrome,
 };
 use crate::components::label::{LabelState, draw_label_buffer};
+use crate::text::screen_width;
 use crate::components::padding::{inset_rect, Padding};
 use crate::system::{EventBus, TooltipBehavior, TooltipTarget};
 use crate::themes::{
@@ -117,6 +118,10 @@ impl<Id: Clone + Eq + Hash + 'static> CheckBox<Id> {
         self
     }
 
+    pub fn with_no_border(self) -> Self {
+        self.with_border_type(BorderType::None, BorderPropagation::Local)
+    }
+
     pub fn with_border_type(
         mut self,
         border_type: BorderType,
@@ -202,18 +207,10 @@ impl<Id: Clone + Eq + Hash + 'static> CheckBox<Id> {
         let content_width = glyph_width.saturating_add(label_width);
         let title_width = text_width(self.chrome.border().title_text().unwrap_or(""));
         let inner_width = content_width.max(title_width);
-        let padded_width = inner_width
-            .saturating_add(self.state.padding.padding.left)
-            .saturating_add(self.state.padding.padding.right);
-        let bordered_width = if self.chrome.visual().has_border() {
-            padded_width.saturating_add(2)
-        } else {
-            padded_width
-        };
-
-        bordered_width
-            .saturating_add(self.state.padding.margin.left)
-            .saturating_add(self.state.padding.margin.right)
+        let border = self.chrome.resolved_visual(&crate::themes::Theme::default(), false, false);
+        inner_width
+            .saturating_add(self.state.padding.width_overhead())
+            .saturating_add(border.width_overhead())
             .max(1)
     }
 
@@ -222,14 +219,11 @@ impl<Id: Clone + Eq + Hash + 'static> CheckBox<Id> {
     }
 
     pub fn preferred_height(&self) -> u16 {
-        let mut height = 1u16
-            .saturating_add(self.state.padding.padding.top)
-            .saturating_add(self.state.padding.padding.bottom)
-            .saturating_add(self.state.padding.margin.top)
-            .saturating_add(self.state.padding.margin.bottom);
+        let border = self.chrome.resolved_visual(&crate::themes::Theme::default(), false, false);
+        let mut height = 1u16.saturating_add(self.state.padding.height_overhead());
 
-        if self.chrome.visual().has_border() {
-            height = height.saturating_add(2);
+        if border.has_border() {
+            height = height.saturating_add(border.height_overhead());
         } else if self.chrome.border().title_text().is_some() {
             height = height.saturating_add(1);
         }
@@ -487,16 +481,12 @@ pub fn draw_checkbox_buffer(
             p.render(area, buf);
         }
         CheckboxLabel::Component(label) => {
-            let glyph_only_width = theme_scope
-                .text_or(theme, "glyph.selected.glyph", DEFAULT_CHECKBOX_GLYPH_CHECKED)
-                .chars()
-                .count()
-                .max(
-                    theme_scope
-                        .text_or(theme, "glyph.default.glyph", DEFAULT_CHECKBOX_GLYPH_UNCHECKED)
-                        .chars()
-                        .count(),
+            let glyph_only_width = screen_width(
+                    &theme_scope.text_or(theme, "glyph.selected.glyph", DEFAULT_CHECKBOX_GLYPH_CHECKED),
                 )
+                .max(screen_width(
+                    &theme_scope.text_or(theme, "glyph.default.glyph", DEFAULT_CHECKBOX_GLYPH_UNCHECKED),
+                ))
                 .min(u16::MAX as usize) as u16;
             let glyph_area = Rect::new(area.x, area.y, glyph_only_width.min(area.width), area.height);
             let glyph_widget =
@@ -551,7 +541,7 @@ fn label_preferred_width(label: &LabelState) -> u16 {
 }
 
 fn text_width(text: &str) -> u16 {
-    text.chars().count().min(u16::MAX as usize) as u16
+    screen_width(text).min(u16::MAX as usize) as u16
 }
 
 fn point_in_rect(column: u16, row: u16, area: Rect) -> bool {
@@ -623,11 +613,10 @@ impl<Id: Clone + Eq + Hash + 'static> CheckBox<Id> {
 }
 
 fn checkbox_glyph_width(theme_scope: &ThemeScope) -> u16 {
-    theme_scope
-        .text_or(&Theme::default(), "glyph.selected.glyph", DEFAULT_CHECKBOX_GLYPH_CHECKED)
-        .chars()
-        .count()
-        .saturating_add(1)
-        .min(u16::MAX as usize) as u16
+    screen_width(
+        &theme_scope.text_or(&Theme::default(), "glyph.selected.glyph", DEFAULT_CHECKBOX_GLYPH_CHECKED),
+    )
+    .saturating_add(1)
+    .min(u16::MAX as usize) as u16
 }
 
