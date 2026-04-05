@@ -1,8 +1,8 @@
 Commercial Licensing
 
-`ace-tui` is not available for commercial use under the repository license.
+`slick-tui` is not available for commercial use under the repository license.
 
-If you want to use `ace-tui` in:
+If you want to use `slick-tui` in:
 
 - a commercial product
 - a paid service
@@ -17,7 +17,7 @@ Minimum commercial use expectations:
 
 - paid commercial permission
 - continued attribution to Dinesh Patel
-- identification of the library as `ace-tui`
+- identification of the library as `slick-tui`
 
 To request a commercial license, contact Dinesh Patel and include:
 
@@ -27,4 +27,3 @@ To request a commercial license, contact Dinesh Patel and include:
 - estimated scale of use
 
 Until a separate commercial license is granted in writing, commercial use is not permitted.
-

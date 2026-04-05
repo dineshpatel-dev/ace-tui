@@ -1,6 +1,6 @@
-# ace-tui
+# slick-tui
 
-`ace-tui` is a reusable terminal UI component crate.
+`slick-tui` is a reusable terminal UI component crate.
 
 ## Goal
 
@@ -80,7 +80,7 @@ This repository is released under a custom non-commercial source license.
 
 - Non-commercial use is permitted under the terms in [LICENSE](LICENSE)
 - Commercial or product use requires a separate paid commercial license
-- Attribution to Dinesh Patel and `ace-tui` is required
+- Attribution to Dinesh Patel and `slick-tui` is required
 
 See [LICENSE](LICENSE) and [COMMERCIAL.md](COMMERCIAL.md).
 

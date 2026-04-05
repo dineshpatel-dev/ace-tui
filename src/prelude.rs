@@ -1,6 +1,6 @@
-//! Convenience re-exports for consumers of `ace-tui`.
+//! Convenience re-exports for consumers of `slick-tui`.
 //!
-//! Add `use ace_tui::prelude::*;` to a module and you get every commonly needed
+//! Add `use slick_tui::prelude::*;` to a module and you get every commonly needed
 //! component, layout, trait, theme constant, and system type in scope.
 
 // --- Macros ------------------------------------------------------------------
