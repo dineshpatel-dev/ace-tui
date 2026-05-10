@@ -1,16 +1,16 @@
 use std::hash::Hash;
 
 use crossterm::event::{KeyCode, KeyModifiers};
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
-use ratatui::Frame;
 
 use crate::components::border::{BorderStyle, BorderType};
 use crate::components::input::Input;
 use crate::system::{EventBus, Id as CoreId};
-use crate::themes::{Theme, THEME_NORMAL};
+use crate::themes::{THEME_NORMAL, Theme};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentValue, EventResult, Focusable, GetValue,
     HandleEvent, Identified, Render, SizeHint, ThemeBinding, Themed, UiAction, UiRawEvent,
@@ -25,7 +25,11 @@ pub enum ReplEntry<Id: Clone + Eq + Hash + Into<CoreId> + 'static> {
     /// An active input prompt.
     Input { id: Id, widget: Input<Id> },
     /// An output widget (e.g. a TableView) with a fixed row height.
-    Output { id: Id, widget: Box<dyn WidgetNode<Id>>, height: u16 },
+    Output {
+        id: Id,
+        widget: Box<dyn WidgetNode<Id>>,
+        height: u16,
+    },
 }
 
 pub struct ReplPane<Id: Clone + Eq + Hash + Into<CoreId> + 'static> {
@@ -63,7 +67,10 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> ReplPane<Id> {
 
     /// Appends a frozen label (e.g. a previously submitted command).
     pub fn push_label(&mut self, id: Id, text: impl Into<String>) {
-        self.entries.push(ReplEntry::Label { id, text: text.into() });
+        self.entries.push(ReplEntry::Label {
+            id,
+            text: text.into(),
+        });
         self.total_rows += 1;
     }
 
@@ -102,7 +109,10 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> ReplPane<Id> {
     /// Replaces the last `ReplEntry::Input` with a `ReplEntry::Label` containing
     /// its submitted text (with `"> "` prefix).  Row count is unchanged.
     pub fn freeze_last_input(&mut self) {
-        let last_idx = self.entries.iter().rposition(|e| matches!(e, ReplEntry::Input { .. }));
+        let last_idx = self
+            .entries
+            .iter()
+            .rposition(|e| matches!(e, ReplEntry::Input { .. }));
         if let Some(idx) = last_idx {
             if let ReplEntry::Input { id, widget } = &self.entries[idx] {
                 let text = match widget.value() {
@@ -111,7 +121,10 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> ReplPane<Id> {
                 };
                 let label_text = format!("> {text}");
                 let id = id.clone();
-                self.entries[idx] = ReplEntry::Label { id, text: label_text };
+                self.entries[idx] = ReplEntry::Label {
+                    id,
+                    text: label_text,
+                };
                 // focused_idx now points to a Label — push_input will update it.
             }
         }
@@ -122,7 +135,9 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> ReplPane<Id> {
     // -------------------------------------------------------------------------
 
     fn focusable_indices(&self) -> Vec<usize> {
-        self.entries.iter().enumerate()
+        self.entries
+            .iter()
+            .enumerate()
             .filter(|(_, e)| matches!(e, ReplEntry::Input { .. } | ReplEntry::Output { .. }))
             .map(|(i, _)| i)
             .collect()
@@ -155,7 +170,8 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> ReplPane<Id> {
         if focusables.is_empty() {
             return;
         }
-        let next = self.focused_idx
+        let next = self
+            .focused_idx
             .and_then(|cur| focusables.iter().position(|&i| i == cur))
             .map(|pos| focusables[(pos + 1) % focusables.len()])
             .unwrap_or(focusables[0]);
@@ -168,9 +184,16 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> ReplPane<Id> {
             return;
         }
         let last = focusables.len() - 1;
-        let prev = self.focused_idx
+        let prev = self
+            .focused_idx
             .and_then(|cur| focusables.iter().position(|&i| i == cur))
-            .map(|pos| if pos == 0 { focusables[last] } else { focusables[pos - 1] })
+            .map(|pos| {
+                if pos == 0 {
+                    focusables[last]
+                } else {
+                    focusables[pos - 1]
+                }
+            })
             .unwrap_or(focusables[last]);
         self.focus_entry(Some(prev));
     }
@@ -222,12 +245,15 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> ReplPane<Id> {
                 continue;
             }
 
-            result.push((i, Rect {
-                x: area.x,
-                y: screen_y,
-                width: area.width,
-                height: visible_h as u16,
-            }));
+            result.push((
+                i,
+                Rect {
+                    x: area.x,
+                    y: screen_y,
+                    width: area.width,
+                    height: visible_h as u16,
+                },
+            ));
 
             screen_y = screen_y.saturating_add(visible_h as u16);
         }
@@ -242,7 +268,11 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> ReplPane<Id> {
         match &self.entries[idx] {
             ReplEntry::Input { .. } => {
                 if layout_rect.width > 2 {
-                    Rect { x: layout_rect.x + 2, width: layout_rect.width - 2, ..layout_rect }
+                    Rect {
+                        x: layout_rect.x + 2,
+                        width: layout_rect.width - 2,
+                        ..layout_rect
+                    }
                 } else {
                     layout_rect
                 }
@@ -250,7 +280,10 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> ReplPane<Id> {
             ReplEntry::Output { widget, .. } => {
                 let pw = widget.size_hint().preferred.width;
                 if pw > 0 {
-                    Rect { width: layout_rect.width.min(pw), ..layout_rect }
+                    Rect {
+                        width: layout_rect.width.min(pw),
+                        ..layout_rect
+                    }
                 } else {
                     layout_rect
                 }
@@ -260,7 +293,13 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> ReplPane<Id> {
     }
 
     /// Routes an event to the widget inside the entry at `idx`.
-    fn dispatch_to(&mut self, idx: usize, rect: Rect, event: UiRawEvent, bus: &mut EventBus) -> EventResult {
+    fn dispatch_to(
+        &mut self,
+        idx: usize,
+        rect: Rect,
+        event: UiRawEvent,
+        bus: &mut EventBus,
+    ) -> EventResult {
         match &mut self.entries[idx] {
             ReplEntry::Input { widget, .. } => widget.handle_event(rect, event, bus),
             ReplEntry::Output { widget, .. } => widget.handle_event(rect, event, bus),
@@ -303,7 +342,10 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> Focusable for ReplPane<Id> 
     fn set_focused(&mut self, focused: bool) {
         if focused {
             if self.focused_idx.is_none() {
-                self.focused_idx = self.entries.iter().rposition(|e| matches!(e, ReplEntry::Input { .. }));
+                self.focused_idx = self
+                    .entries
+                    .iter()
+                    .rposition(|e| matches!(e, ReplEntry::Input { .. }));
             }
             if let Some(idx) = self.focused_idx {
                 if idx < self.entries.len() {
@@ -376,7 +418,10 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for ReplPane<Id
                 let layout = self.layout_entries(area);
                 let found = layout.into_iter().find(|(_, r)| in_rect(column, row, *r));
                 if let Some((idx, layout_rect)) = found {
-                    if matches!(event, UiRawEvent::MouseDown { .. } | UiRawEvent::MouseDownRight { .. }) {
+                    if matches!(
+                        event,
+                        UiRawEvent::MouseDown { .. } | UiRawEvent::MouseDownRight { .. }
+                    ) {
                         self.focus_entry(Some(idx));
                     }
                     let wr = self.widget_rect(idx, layout_rect);
@@ -449,8 +494,7 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for ReplPane<Id
                     }
                     KeyCode::PageDown => {
                         let max = self.max_scroll_offset(area.height as usize);
-                        self.scroll_offset =
-                            (self.scroll_offset + area.height as usize).min(max);
+                        self.scroll_offset = (self.scroll_offset + area.height as usize).min(max);
                         return EventResult::Handled;
                     }
                     _ => {}
@@ -526,20 +570,19 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> Render for ReplPane<Id> {
         for (idx, rect) in self.layout_entries(area) {
             match &self.entries[idx] {
                 ReplEntry::Text(text) => {
-                    frame.render_widget(
-                        Paragraph::new(text.as_str()).style(normal_style),
-                        rect,
-                    );
+                    frame.render_widget(Paragraph::new(text.as_str()).style(normal_style), rect);
                 }
                 ReplEntry::Label { text, .. } => {
-                    frame.render_widget(
-                        Paragraph::new(text.as_str()).style(label_style),
-                        rect,
-                    );
+                    frame.render_widget(Paragraph::new(text.as_str()).style(label_style), rect);
                 }
                 ReplEntry::Input { widget, .. } => {
                     if rect.width > 2 {
-                        let prefix_rect = Rect { x: rect.x, y: rect.y, width: 2, height: 1 };
+                        let prefix_rect = Rect {
+                            x: rect.x,
+                            y: rect.y,
+                            width: 2,
+                            height: 1,
+                        };
                         frame.render_widget(
                             Paragraph::new(Span::styled("> ", normal_style)),
                             prefix_rect,
@@ -556,7 +599,10 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> Render for ReplPane<Id> {
                 ReplEntry::Output { widget, .. } => {
                     let pw = widget.size_hint().preferred.width;
                     let render_rect = if pw > 0 {
-                        Rect { width: rect.width.min(pw), ..rect }
+                        Rect {
+                            width: rect.width.min(pw),
+                            ..rect
+                        }
                     } else {
                         rect
                     };
@@ -569,11 +615,7 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> Render for ReplPane<Id> {
 
 impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> Component for ReplPane<Id> {
     fn size_hint(&self) -> SizeHint {
-        SizeHint::new(
-            ComponentSize::new(0, 0),
-            ComponentSize::new(0, 0),
-            None,
-        )
+        SizeHint::new(ComponentSize::new(0, 0), ComponentSize::new(0, 0), None)
     }
 }
 

@@ -1,13 +1,13 @@
 use std::hash::Hash;
 
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use ratatui::Frame;
 
 use crate::system::EventBus;
-use crate::themes::{Theme, THEME_BORDER, THEME_NORMAL};
+use crate::themes::{THEME_BORDER, THEME_NORMAL, Theme};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent, Identified,
     Render, SizeHint, ThemeBinding, Themed, UiAction, UiRawEvent,
@@ -20,7 +20,10 @@ pub struct NavMenuItem {
 
 impl NavMenuItem {
     pub fn new(key: impl Into<String>, label: impl Into<String>) -> Self {
-        Self { key: key.into(), label: label.into() }
+        Self {
+            key: key.into(),
+            label: label.into(),
+        }
     }
 }
 
@@ -57,13 +60,24 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> NavMenu<Id> {
         self
     }
 
-    fn hit_test(&self, area: Rect, row: u16) -> Option<usize> {
-        if row < area.y { return None; }
+    fn hit_test(&self, area: Rect, column: u16, row: u16) -> Option<usize> {
+        if column < area.x || column >= area.x.saturating_add(area.width) {
+            return None;
+        }
+        if row < area.y || row >= area.y.saturating_add(area.height) {
+            return None;
+        }
         let local = row - area.y;
         let header_rows = if self.title.is_some() { 2u16 } else { 0 };
-        if local < header_rows { return None; }
+        if local < header_rows {
+            return None;
+        }
         let item_index = (local - header_rows) as usize;
-        if item_index < self.items.len() { Some(item_index) } else { None }
+        if item_index < self.items.len() {
+            Some(item_index)
+        } else {
+            None
+        }
     }
 
     fn emit_selected(&self, index: usize, bus: &mut EventBus) {
@@ -105,16 +119,17 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> Render for NavMe
         // Title row
         if let Some(title) = &self.title {
             if y < area.y + area.height {
-                let title_line = Line::from(vec![
-                    Span::styled(
-                        format!(" {:<width$}", title, width = area.width as usize - 1),
-                        Style::default()
-                            .fg(title_fg)
-                            .bg(bg)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                ]);
-                frame.render_widget(Paragraph::new(title_line), Rect::new(area.x, y, area.width, 1));
+                let title_line = Line::from(vec![Span::styled(
+                    format!(" {:<width$}", title, width = area.width as usize - 1),
+                    Style::default()
+                        .fg(title_fg)
+                        .bg(bg)
+                        .add_modifier(Modifier::BOLD),
+                )]);
+                frame.render_widget(
+                    Paragraph::new(title_line),
+                    Rect::new(area.x, y, area.width, 1),
+                );
                 y += 1;
             }
 
@@ -122,7 +137,10 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> Render for NavMe
             if y < area.y + area.height {
                 let sep: String = "\u{2500}".repeat(area.width as usize);
                 let sep_line = Line::from(Span::styled(sep, Style::default().fg(dim_fg).bg(bg)));
-                frame.render_widget(Paragraph::new(sep_line), Rect::new(area.x, y, area.width, 1));
+                frame.render_widget(
+                    Paragraph::new(sep_line),
+                    Rect::new(area.x, y, area.width, 1),
+                );
                 y += 1;
             }
         }
@@ -135,7 +153,7 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> Render for NavMe
 
             let is_hovered = self.hovered == Some(i) || self.selected == Some(i);
             let (fg, item_bg, indicator) = if is_hovered {
-                (hover_fg, hover_bg, "\u{25b6} ")  // ▶
+                (hover_fg, hover_bg, "\u{25b6} ") // ▶
             } else {
                 (dim_fg, bg, "  ")
             };
@@ -146,10 +164,7 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> Render for NavMe
                 item.label,
                 width = area.width.saturating_sub(2) as usize,
             );
-            let item_line = Line::from(Span::styled(
-                label,
-                Style::default().fg(fg).bg(item_bg),
-            ));
+            let item_line = Line::from(Span::styled(label, Style::default().fg(fg).bg(item_bg)));
             frame.render_widget(
                 Paragraph::new(item_line),
                 Rect::new(area.x, y, area.width, 1),
@@ -161,7 +176,10 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> Render for NavMe
         while y < area.y + area.height {
             let blank = " ".repeat(area.width as usize);
             let blank_line = Line::from(Span::styled(blank, Style::default().fg(dim_fg).bg(bg)));
-            frame.render_widget(Paragraph::new(blank_line), Rect::new(area.x, y, area.width, 1));
+            frame.render_widget(
+                Paragraph::new(blank_line),
+                Rect::new(area.x, y, area.width, 1),
+            );
             y += 1;
         }
     }
@@ -205,12 +223,17 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> Focusable for Na
 impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> HandleEvent for NavMenu<Id> {
     fn handle_event(&mut self, area: Rect, event: UiRawEvent, bus: &mut EventBus) -> EventResult {
         match event {
-            UiRawEvent::MouseMove { column: _, row } => {
-                self.hovered = self.hit_test(area, row);
-                EventResult::Handled
+            UiRawEvent::MouseMove { column, row } => {
+                let hit = self.hit_test(area, column, row);
+                self.hovered = hit;
+                if hit.is_some() {
+                    EventResult::Handled
+                } else {
+                    EventResult::Bubble
+                }
             }
-            UiRawEvent::MouseDown { column: _, row } => {
-                if let Some(index) = self.hit_test(area, row) {
+            UiRawEvent::MouseDown { column, row } => {
+                if let Some(index) = self.hit_test(area, column, row) {
                     self.selected = Some(index);
                     self.emit_selected(index, bus);
                     EventResult::Handled

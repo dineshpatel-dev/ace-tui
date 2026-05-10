@@ -1,18 +1,18 @@
 use std::cmp::{max, min};
 use std::time::{Duration, Instant};
 
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
-use ratatui::Frame;
-use crate::traits::{ScrollAxis, UiAction};
 use crate::themes::{
-    Theme, THEME_SCROLLBAR_COLORS, THEME_SCROLLBAR_COLORS_FOCUS, THEME_SCROLLBAR_CORNER,
+    THEME_SCROLLBAR_COLORS, THEME_SCROLLBAR_COLORS_FOCUS, THEME_SCROLLBAR_CORNER,
     THEME_SCROLLBAR_HORIZONTAL_ARROW_LEFT, THEME_SCROLLBAR_HORIZONTAL_ARROW_RIGHT,
     THEME_SCROLLBAR_HORIZONTAL_THUMB, THEME_SCROLLBAR_HORIZONTAL_TRACKER,
     THEME_SCROLLBAR_VERTICAL_ARROW_DOWN, THEME_SCROLLBAR_VERTICAL_ARROW_UP,
-    THEME_SCROLLBAR_VERTICAL_THUMB, THEME_SCROLLBAR_VERTICAL_TRACKER,
+    THEME_SCROLLBAR_VERTICAL_THUMB, THEME_SCROLLBAR_VERTICAL_TRACKER, Theme,
 };
+use crate::traits::{ScrollAxis, UiAction};
+use ratatui::Frame;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
 
 #[derive(Clone, Debug)]
 pub struct ScrollPaneState {
@@ -248,20 +248,51 @@ where
     }
 }
 
-pub fn scroll_action_offset(action: &UiAction, id: &crate::system::Id) -> Option<(ScrollAxis, usize)> {
+pub fn scroll_action_offset(
+    action: &UiAction,
+    id: &crate::system::Id,
+) -> Option<(ScrollAxis, usize)> {
     match action {
-        UiAction::ScrollUp { id: action_id, value, .. }
-        | UiAction::ScrollPageUp { id: action_id, value, .. }
-        | UiAction::ScrollDown { id: action_id, value, .. }
-        | UiAction::ScrollPageDown { id: action_id, value, .. } if action_id == id => {
-            Some((ScrollAxis::Vertical, *value))
+        UiAction::ScrollUp {
+            id: action_id,
+            value,
+            ..
         }
-        UiAction::ScrollLeft { id: action_id, value, .. }
-        | UiAction::ScrollPageLeft { id: action_id, value, .. }
-        | UiAction::ScrollRight { id: action_id, value, .. }
-        | UiAction::ScrollPageRight { id: action_id, value, .. } if action_id == id => {
-            Some((ScrollAxis::Horizontal, *value))
+        | UiAction::ScrollPageUp {
+            id: action_id,
+            value,
+            ..
         }
+        | UiAction::ScrollDown {
+            id: action_id,
+            value,
+            ..
+        }
+        | UiAction::ScrollPageDown {
+            id: action_id,
+            value,
+            ..
+        } if action_id == id => Some((ScrollAxis::Vertical, *value)),
+        UiAction::ScrollLeft {
+            id: action_id,
+            value,
+            ..
+        }
+        | UiAction::ScrollPageLeft {
+            id: action_id,
+            value,
+            ..
+        }
+        | UiAction::ScrollRight {
+            id: action_id,
+            value,
+            ..
+        }
+        | UiAction::ScrollPageRight {
+            id: action_id,
+            value,
+            ..
+        } if action_id == id => Some((ScrollAxis::Horizontal, *value)),
         UiAction::ScrollDragStart {
             id: action_id,
             axis,
@@ -306,8 +337,7 @@ impl ScrollPaneState {
             theme.text_or_default(THEME_SCROLLBAR_HORIZONTAL_ARROW_RIGHT, "\u{25BA}");
         next.horizontal_track =
             theme.text_or_default(THEME_SCROLLBAR_HORIZONTAL_TRACKER, "\u{2591}");
-        next.horizontal_thumb =
-            theme.text_or_default(THEME_SCROLLBAR_HORIZONTAL_THUMB, "\u{2588}");
+        next.horizontal_thumb = theme.text_or_default(THEME_SCROLLBAR_HORIZONTAL_THUMB, "\u{2588}");
         next.corner_glyph = theme.text_or_default(THEME_SCROLLBAR_CORNER, "\u{2518}");
         next
     }
@@ -348,12 +378,8 @@ impl ScrollPaneState {
     }
 }
 
-pub fn draw_scroll_pane<F>(
-    frame: &mut Frame,
-    area: Rect,
-    state: &ScrollPaneState,
-    draw_content: F,
-) where
+pub fn draw_scroll_pane<F>(frame: &mut Frame, area: Rect, state: &ScrollPaneState, draw_content: F)
+where
     F: FnOnce(&mut Frame, Rect, (usize, usize), (usize, usize)),
 {
     if area.width == 0 || area.height == 0 {
@@ -423,7 +449,11 @@ fn draw_vertical_scrollbar(frame: &mut Frame, area: Rect, state: &ScrollPaneStat
     }
 
     let track_h = h.saturating_sub(2);
-    if track_h == 0 || state.total_items == 0 || state.window_items == 0 || state.total_items <= state.window_items {
+    if track_h == 0
+        || state.total_items == 0
+        || state.window_items == 0
+        || state.total_items <= state.window_items
+    {
         return;
     }
 
@@ -479,7 +509,10 @@ pub fn compute_scrollbar_rects(area: Rect, state: &ScrollPaneState) -> Scrollbar
         None
     };
 
-    ScrollbarRects { vertical, horizontal }
+    ScrollbarRects {
+        vertical,
+        horizontal,
+    }
 }
 
 pub fn effective_scroll_pane_state(area: Rect, state: &ScrollPaneState) -> ScrollPaneState {
@@ -515,7 +548,12 @@ pub fn scroll_hit_cell(area: Rect, state: &ScrollPaneState, x: u16, y: u16) -> O
     None
 }
 
-pub fn new_scroll_hit_flash(area: Rect, state: &ScrollPaneState, x: u16, y: u16) -> Option<ScrollHitFlash> {
+pub fn new_scroll_hit_flash(
+    area: Rect,
+    state: &ScrollPaneState,
+    x: u16,
+    y: u16,
+) -> Option<ScrollHitFlash> {
     let cell = if let Some(hit) = scroll_arrow_hit(area, state, x, y) {
         match hit {
             ScrollArrowHit::LineUp => vertical_scrollbar_parts(area, state).arrow_start,
@@ -596,7 +634,10 @@ pub fn compute_thumb_rects(area: Rect, state: &ScrollPaneState) -> ScrollbarRect
         {
             let max_offset = effective.max_offset();
             let offset = effective.clamped_offset();
-            let thumb_size = max(1, (track_h * effective.window_items) / effective.total_items);
+            let thumb_size = max(
+                1,
+                (track_h * effective.window_items) / effective.total_items,
+            );
             let thumb_top = if max_offset == 0 || track_h <= thumb_size {
                 0
             } else {
@@ -615,9 +656,7 @@ pub fn compute_thumb_rects(area: Rect, state: &ScrollPaneState) -> ScrollbarRect
         let hbar = Rect::new(area.x, area.y + content_h, content_w, 1);
         let w = hbar.width as usize;
         let track_w = w.saturating_sub(2);
-        if track_w > 0
-            && effective.total_cols > effective.window_cols
-            && effective.window_cols > 0
+        if track_w > 0 && effective.total_cols > effective.window_cols && effective.window_cols > 0
         {
             let max_offset = effective.max_x_offset();
             let offset = effective.clamped_x_offset();
@@ -656,17 +695,28 @@ fn vertical_scrollbar_parts(area: Rect, state: &ScrollPaneState) -> ScrollbarPar
     ));
 
     let track_h = (vbar.height as usize).saturating_sub(2);
-    if track_h == 0 || effective.total_items <= effective.window_items || effective.window_items == 0 {
+    if track_h == 0
+        || effective.total_items <= effective.window_items
+        || effective.window_items == 0
+    {
         return ScrollbarParts {
             arrow_start,
             arrow_end,
             thumb: None,
-            track_before: Some(Rect::new(vbar.x, vbar.y.saturating_add(1), 1, track_h as u16)),
+            track_before: Some(Rect::new(
+                vbar.x,
+                vbar.y.saturating_add(1),
+                1,
+                track_h as u16,
+            )),
             track_after: None,
         };
     }
 
-    let thumb_size = max(1, (track_h * effective.window_items) / effective.total_items);
+    let thumb_size = max(
+        1,
+        (track_h * effective.window_items) / effective.total_items,
+    );
     let max_offset = effective.max_offset();
     let offset = effective.clamped_offset();
     let thumb_top = if max_offset == 0 || track_h <= thumb_size {
@@ -674,7 +724,12 @@ fn vertical_scrollbar_parts(area: Rect, state: &ScrollPaneState) -> ScrollbarPar
     } else {
         (offset * (track_h - thumb_size)) / max_offset
     };
-    let thumb = Rect::new(vbar.x, vbar.y + (thumb_top + 1) as u16, 1, thumb_size as u16);
+    let thumb = Rect::new(
+        vbar.x,
+        vbar.y + (thumb_top + 1) as u16,
+        1,
+        thumb_size as u16,
+    );
     let before_h = thumb_top as u16;
     let after_h = track_h.saturating_sub(thumb_top + thumb_size) as u16;
     ScrollbarParts {
@@ -710,7 +765,12 @@ fn horizontal_scrollbar_parts(area: Rect, state: &ScrollPaneState) -> ScrollbarP
             arrow_start,
             arrow_end,
             thumb: None,
-            track_before: Some(Rect::new(hbar.x.saturating_add(1), hbar.y, track_w as u16, 1)),
+            track_before: Some(Rect::new(
+                hbar.x.saturating_add(1),
+                hbar.y,
+                track_w as u16,
+                1,
+            )),
             track_after: None,
         };
     }
@@ -723,7 +783,12 @@ fn horizontal_scrollbar_parts(area: Rect, state: &ScrollPaneState) -> ScrollbarP
     } else {
         (offset * (track_w - thumb_size)) / max_offset
     };
-    let thumb = Rect::new(hbar.x + (thumb_left + 1) as u16, hbar.y, thumb_size as u16, 1);
+    let thumb = Rect::new(
+        hbar.x + (thumb_left + 1) as u16,
+        hbar.y,
+        thumb_size as u16,
+        1,
+    );
     let before_w = thumb_left as u16;
     let after_w = track_w.saturating_sub(thumb_left + thumb_size) as u16;
     ScrollbarParts {
@@ -747,7 +812,12 @@ fn point_in_rect(x: u16, y: u16, rect: Rect) -> bool {
         && y < rect.y.saturating_add(rect.height)
 }
 
-pub fn scroll_thumb_hit(area: Rect, state: &ScrollPaneState, x: u16, y: u16) -> Option<ScrollThumbHit> {
+pub fn scroll_thumb_hit(
+    area: Rect,
+    state: &ScrollPaneState,
+    x: u16,
+    y: u16,
+) -> Option<ScrollThumbHit> {
     let vparts = vertical_scrollbar_parts(area, state);
     if let Some(v) = vparts.thumb
         && point_in_rect(x, y, v)
@@ -851,7 +921,10 @@ pub fn drag_vertical_to_offset(
     if track_h == 0 {
         return None;
     }
-    let thumb_size = max(1, (track_h * effective.window_items) / effective.total_items);
+    let thumb_size = max(
+        1,
+        (track_h * effective.window_items) / effective.total_items,
+    );
     let max_offset = effective.max_offset();
     let max_thumb_top = track_h.saturating_sub(thumb_size);
     if max_thumb_top == 0 {
@@ -926,7 +999,12 @@ pub fn scroll_arrow_hit(
     None
 }
 
-pub fn scroll_track_hit(area: Rect, state: &ScrollPaneState, x: u16, y: u16) -> Option<ScrollTrackHit> {
+pub fn scroll_track_hit(
+    area: Rect,
+    state: &ScrollPaneState,
+    x: u16,
+    y: u16,
+) -> Option<ScrollTrackHit> {
     let vparts = vertical_scrollbar_parts(area, state);
     if let Some(rect) = vparts.track_before
         && point_in_rect(x, y, rect)
@@ -976,7 +1054,11 @@ fn draw_horizontal_scrollbar(frame: &mut Frame, area: Rect, state: &ScrollPaneSt
     }
 
     let track_w = w.saturating_sub(2);
-    if track_w == 0 || state.total_cols == 0 || state.window_cols == 0 || state.total_cols <= state.window_cols {
+    if track_w == 0
+        || state.total_cols == 0
+        || state.window_cols == 0
+        || state.total_cols <= state.window_cols
+    {
         return;
     }
 
@@ -997,5 +1079,3 @@ fn draw_horizontal_scrollbar(frame: &mut Frame, area: Rect, state: &ScrollPaneSt
         cell.set_style(state.thumb_style);
     }
 }
-
-

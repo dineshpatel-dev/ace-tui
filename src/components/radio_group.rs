@@ -1,19 +1,16 @@
 use std::hash::Hash;
 
 use crossterm::event::KeyCode;
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
-use ratatui::Frame;
 
-use crate::components::border::{
-    BorderPropagation, BorderStyle, BorderType, ControlChrome,
-};
+use crate::components::border::{BorderPropagation, BorderStyle, BorderType, ControlChrome};
 use crate::system::{EventBus, Id as CoreId};
 use crate::text::screen_width;
 use crate::themes::{
-    Theme, ThemeScope, THEME_BORDER, THEME_BORDER_FOCUS,
-    THEME_FOCUS_MODIFIERS, THEME_NORMAL, THEME_PRIMARY, THEME_PRIMARY_FOCUS, THEME_SECONDARY,
-    THEME_SECONDARY_FOCUS,
+    THEME_BORDER, THEME_BORDER_FOCUS, THEME_FOCUS_MODIFIERS, THEME_NORMAL, THEME_PRIMARY,
+    THEME_PRIMARY_FOCUS, THEME_SECONDARY, THEME_SECONDARY_FOCUS, Theme, ThemeScope,
 };
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentValue, EventResult, Focusable, GetValue,
@@ -162,14 +159,18 @@ impl<Id: Clone + Eq + Hash + 'static> RadioGroup<Id> {
     }
 
     pub fn with_selected_glyph(mut self, glyph: impl Into<String>) -> Self {
-        self.theme_scope
-            .set("glyph.selected.glyph", crate::themes::ThemeValue::Text(glyph.into()));
+        self.theme_scope.set(
+            "glyph.selected.glyph",
+            crate::themes::ThemeValue::Text(glyph.into()),
+        );
         self
     }
 
     pub fn with_unselected_glyph(mut self, glyph: impl Into<String>) -> Self {
-        self.theme_scope
-            .set("glyph.default.glyph", crate::themes::ThemeValue::Text(glyph.into()));
+        self.theme_scope.set(
+            "glyph.default.glyph",
+            crate::themes::ThemeValue::Text(glyph.into()),
+        );
         self
     }
 
@@ -209,8 +210,10 @@ impl<Id: Clone + Eq + Hash + 'static> RadioGroup<Id> {
     }
 
     pub fn with_focus_modifiers(mut self, modifiers: Modifier) -> Self {
-        self.theme_scope
-            .set("label.focus.modifier", crate::themes::ThemeValue::Modifier(modifiers));
+        self.theme_scope.set(
+            "label.focus.modifier",
+            crate::themes::ThemeValue::Modifier(modifiers),
+        );
         self
     }
 
@@ -230,7 +233,9 @@ impl<Id: Clone + Eq + Hash + 'static> RadioGroup<Id> {
     }
 
     pub fn selected_item(&self) -> Option<&RadioItem> {
-        self.state.selected.and_then(|index| self.state.items.get(index))
+        self.state
+            .selected
+            .and_then(|index| self.state.items.get(index))
     }
 
     fn clamp_selected(&mut self) {
@@ -250,14 +255,24 @@ impl<Id: Clone + Eq + Hash + 'static> RadioGroup<Id> {
     }
 
     fn content_area(&self, area: Rect) -> Option<Rect> {
-        self.chrome.border().content_area(area, self.chrome.visual())
+        self.chrome
+            .border()
+            .content_area(area, self.chrome.visual())
     }
 
     fn item_text_width(&self, item: &RadioItem, selected: bool) -> u16 {
         let glyph = if selected {
-            self.theme_scope.text_or(&Theme::default(), "glyph.selected.glyph", DEFAULT_RADIO_SELECTED)
+            self.theme_scope.text_or(
+                &Theme::default(),
+                "glyph.selected.glyph",
+                DEFAULT_RADIO_SELECTED,
+            )
         } else {
-            self.theme_scope.text_or(&Theme::default(), "glyph.default.glyph", DEFAULT_RADIO_UNSELECTED)
+            self.theme_scope.text_or(
+                &Theme::default(),
+                "glyph.default.glyph",
+                DEFAULT_RADIO_UNSELECTED,
+            )
         };
         (screen_width(&glyph) + LABEL_GAP as usize + screen_width(&item.label))
             .min(u16::MAX as usize) as u16
@@ -366,25 +381,29 @@ impl<Id: Clone + Eq + Hash + 'static> RadioGroup<Id> {
         self.chrome
             .set_focused_border_style(style_from_fgbg(theme.fgbg_or_default(THEME_BORDER_FOCUS)));
         if !self.theme_scope.has("label.default.fg") {
-            self.theme_scope
-                .set_style("label.default", style_from_fgbg(theme.fgbg_or_default(THEME_NORMAL)));
+            self.theme_scope.set_style(
+                "label.default",
+                style_from_fgbg(theme.fgbg_or_default(THEME_NORMAL)),
+            );
         }
         if !self.theme_scope.has("glyph.selected.glyph") {
             self.theme_scope.set(
                 "glyph.selected.glyph",
-                crate::themes::ThemeValue::Text(
-                    self.theme_scope
-                        .text_or(&theme, "glyph.selected.glyph", DEFAULT_RADIO_SELECTED),
-                ),
+                crate::themes::ThemeValue::Text(self.theme_scope.text_or(
+                    &theme,
+                    "glyph.selected.glyph",
+                    DEFAULT_RADIO_SELECTED,
+                )),
             );
         }
         if !self.theme_scope.has("glyph.default.glyph") {
             self.theme_scope.set(
                 "glyph.default.glyph",
-                crate::themes::ThemeValue::Text(
-                    self.theme_scope
-                        .text_or(&theme, "glyph.default.glyph", DEFAULT_RADIO_UNSELECTED),
-                ),
+                crate::themes::ThemeValue::Text(self.theme_scope.text_or(
+                    &theme,
+                    "glyph.default.glyph",
+                    DEFAULT_RADIO_UNSELECTED,
+                )),
             );
         }
         if !self.theme_scope.has("glyph.selected.fg") {
@@ -450,7 +469,9 @@ impl<Id: Clone + Eq + Hash + 'static> RadioGroup<Id> {
         if !self.theme_scope.has("label.focus.modifier") {
             self.theme_scope.set(
                 "label.focus.modifier",
-                crate::themes::ThemeValue::Modifier(theme.modifier_or_default(THEME_FOCUS_MODIFIERS)),
+                crate::themes::ThemeValue::Modifier(
+                    theme.modifier_or_default(THEME_FOCUS_MODIFIERS),
+                ),
             );
         }
     }
@@ -524,10 +545,7 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for RadioGroup<
                 }
             }
             UiRawEvent::Activate => {
-                if !self.focused
-                    || self.disabled
-                    || self.state.items.is_empty()
-                {
+                if !self.focused || self.disabled || self.state.items.is_empty() {
                     return EventResult::Bubble;
                 }
                 if self.state.focused_index.is_none() {
@@ -589,32 +607,44 @@ impl<Id: Clone + Eq + Hash + 'static> Render for RadioGroup<Id> {
             let item_focused = self.focused && self.state.focused_index == Some(index);
             let hovered = self.state.hovered == Some(index);
             let glyph = if selected {
-                self.theme_scope.text_or(&theme, "glyph.selected.glyph", DEFAULT_RADIO_SELECTED)
+                self.theme_scope
+                    .text_or(&theme, "glyph.selected.glyph", DEFAULT_RADIO_SELECTED)
             } else {
-                self.theme_scope.text_or(&theme, "glyph.default.glyph", DEFAULT_RADIO_UNSELECTED)
+                self.theme_scope
+                    .text_or(&theme, "glyph.default.glyph", DEFAULT_RADIO_UNSELECTED)
             };
             let glyph_style = if self.disabled {
                 if selected {
-                    self.theme_scope.style_or(&theme, "glyph.selected.disabled", Style::default())
+                    self.theme_scope
+                        .style_or(&theme, "glyph.selected.disabled", Style::default())
                 } else {
-                    self.theme_scope.style_or(&theme, "glyph.disabled", Style::default())
+                    self.theme_scope
+                        .style_or(&theme, "glyph.disabled", Style::default())
                 }
             } else if item_focused || hovered {
                 if selected {
-                    self.theme_scope.style_or(&theme, "glyph.selected.focus", Style::default())
+                    self.theme_scope
+                        .style_or(&theme, "glyph.selected.focus", Style::default())
                 } else {
-                    self.theme_scope.style_or(&theme, "glyph.focus", Style::default())
+                    self.theme_scope
+                        .style_or(&theme, "glyph.focus", Style::default())
                 }
             } else if selected {
-                self.theme_scope.style_or(&theme, "glyph.selected", Style::default())
+                self.theme_scope
+                    .style_or(&theme, "glyph.selected", Style::default())
             } else {
-                self.theme_scope.style_or(&theme, "glyph.default", Style::default())
+                self.theme_scope
+                    .style_or(&theme, "glyph.default", Style::default())
             };
-            let mut text_style = self.theme_scope.style_or(&theme, "label.default", Style::default());
+            let mut text_style =
+                self.theme_scope
+                    .style_or(&theme, "label.default", Style::default());
             if item_focused && !self.disabled {
-                text_style = text_style.add_modifier(
-                    self.theme_scope.modifier_or(&theme, "label.focus.modifier", Modifier::empty()),
-                );
+                text_style = text_style.add_modifier(self.theme_scope.modifier_or(
+                    &theme,
+                    "label.focus.modifier",
+                    Modifier::empty(),
+                ));
             }
 
             buf.set_stringn(rect.x, rect.y, &glyph, rect.width as usize, glyph_style);
@@ -630,9 +660,7 @@ impl<Id: Clone + Eq + Hash + 'static> Render for RadioGroup<Id> {
             }
             if rect.width > glyph_width.saturating_add(LABEL_GAP) {
                 buf.set_stringn(
-                    rect.x
-                        .saturating_add(glyph_width)
-                        .saturating_add(LABEL_GAP),
+                    rect.x.saturating_add(glyph_width).saturating_add(LABEL_GAP),
                     rect.y,
                     &item.label,
                     rect.width
@@ -646,40 +674,45 @@ impl<Id: Clone + Eq + Hash + 'static> Render for RadioGroup<Id> {
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Component for RadioGroup<Id> {
-fn size_hint(&self) -> crate::traits::SizeHint {
+    fn size_hint(&self) -> crate::traits::SizeHint {
         crate::traits::SizeHint::fixed({
-        let (mut width, mut height) = match self.state.layout {
-            RadioGroupLayout::Flow => {
-                let mut width = 0u16;
-                for (index, item) in self.state.items.iter().enumerate() {
-                    width = width.saturating_add(self.item_text_width(item, self.state.selected == Some(index)));
-                    if index + 1 < self.state.items.len() {
-                        width = width.saturating_add(FLOW_GAP);
+            let (mut width, mut height) = match self.state.layout {
+                RadioGroupLayout::Flow => {
+                    let mut width = 0u16;
+                    for (index, item) in self.state.items.iter().enumerate() {
+                        width = width.saturating_add(
+                            self.item_text_width(item, self.state.selected == Some(index)),
+                        );
+                        if index + 1 < self.state.items.len() {
+                            width = width.saturating_add(FLOW_GAP);
+                        }
                     }
+                    (width.max(1), 1)
                 }
-                (width.max(1), 1)
-            }
-            RadioGroupLayout::Vertical => {
-                let width = self
-                    .state
-                    .items
-                    .iter()
-                    .enumerate()
-                    .map(|(index, item)| self.item_text_width(item, self.state.selected == Some(index)))
-                    .max()
-                    .unwrap_or(1);
-                (width.max(1), self.state.items.len().max(1) as u16)
-            }
-        };
+                RadioGroupLayout::Vertical => {
+                    let width = self
+                        .state
+                        .items
+                        .iter()
+                        .enumerate()
+                        .map(|(index, item)| {
+                            self.item_text_width(item, self.state.selected == Some(index))
+                        })
+                        .max()
+                        .unwrap_or(1);
+                    (width.max(1), self.state.items.len().max(1) as u16)
+                }
+            };
 
-        let border = self.chrome.visual();
-        width = width.saturating_add(border.width_overhead());
-        height = height.saturating_add(border.height_overhead());
+            let border = self.chrome.visual();
+            width = width.saturating_add(border.width_overhead());
+            height = height.saturating_add(border.height_overhead());
 
-        self.size_constraint.apply_to(ComponentSize::new(width.max(1), height.max(1)))
-    
+            self.size_constraint
+                .apply_to(ComponentSize::new(width.max(1), height.max(1)))
         })
-    }}
+    }
+}
 
 impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> SetValue for RadioGroup<Id> {
     fn set_value(&mut self, value: ComponentValue) -> bool {

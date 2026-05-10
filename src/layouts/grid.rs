@@ -72,7 +72,8 @@ impl<Id: Clone + Eq + Hash> GridLayout<Id> {
 
     pub fn set_cell(&mut self, id: Id, cell: GridCell) {
         self.placements.retain(|(placed, _)| placed != &id);
-        self.placements.push((id, clamp_cell(cell, self.rows, self.columns)));
+        self.placements
+            .push((id, clamp_cell(cell, self.rows, self.columns)));
     }
 
     pub fn sync_children(&mut self, child_ids: Vec<Id>) {
@@ -98,7 +99,11 @@ impl<Id: Clone + Eq + Hash> GridLayout<Id> {
     }
 
     pub fn replace_child(&mut self, old_id: &Id, new_id: &Id) {
-        if let Some((placed, _)) = self.placements.iter_mut().find(|(placed, _)| placed == old_id) {
+        if let Some((placed, _)) = self
+            .placements
+            .iter_mut()
+            .find(|(placed, _)| placed == old_id)
+        {
             *placed = new_id.clone();
         } else {
             self.add_child(new_id);
@@ -128,12 +133,17 @@ impl<Id: Clone + Eq + Hash> GridLayout<Id> {
             .iter()
             .zip(placements.iter())
             .map(|(item, cell)| {
-                let x = area.x.saturating_add(sum_axis(&column_widths[..cell.column], self.gap_x));
-                let y = area.y.saturating_add(sum_axis(&row_heights[..cell.row], self.gap_y));
+                let x = area
+                    .x
+                    .saturating_add(sum_axis(&column_widths[..cell.column], self.gap_x));
+                let y = area
+                    .y
+                    .saturating_add(sum_axis(&row_heights[..cell.row], self.gap_y));
                 let width = span_axis(
                     &column_widths,
                     cell.column,
-                    cell.column_span.min(self.columns.saturating_sub(cell.column)),
+                    cell.column_span
+                        .min(self.columns.saturating_sub(cell.column)),
                     self.gap_x,
                 );
                 let height = span_axis(

@@ -4,30 +4,27 @@ use std::hash::Hash;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
-use ratatui::Frame;
 
-use crate::components::border::{
-    BorderPropagation, BorderStyle, BorderType, ControlChrome,
-};
+use crate::components::border::{BorderPropagation, BorderStyle, BorderType, ControlChrome};
+use crate::components::padding::{Padding, inset_rect};
 use crate::components::scroll_pane::{
-    build_scroll_action, build_scroll_action_step, compute_scrollbar_rects, drag_scroll_to_offset, draw_scroll_pane,
-    effective_scroll_pane_state,
-    scroll_action_offset, scroll_arrow_hit, scroll_corner_hit, scroll_track_hit, start_scroll_drag,
     ScrollActionKind, ScrollArrowHit, ScrollDragState, ScrollPaneState, ScrollThumbHit,
-    ScrollTrackHit,
+    ScrollTrackHit, build_scroll_action, build_scroll_action_step, compute_scrollbar_rects,
+    drag_scroll_to_offset, draw_scroll_pane, effective_scroll_pane_state, scroll_action_offset,
+    scroll_arrow_hit, scroll_corner_hit, scroll_track_hit, start_scroll_drag,
 };
-use crate::components::padding::{inset_rect, Padding};
 use crate::system::{EventBus, Id as CoreId, TooltipTarget};
 use crate::text::{clip_to_width, screen_width};
 use crate::themes::{
-    Theme, THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_TYPE, THEME_NORMAL, THEME_PRIMARY,
-    THEME_TABLE_FILTER_ACTIVE, THEME_TABLE_FILTER_INACTIVE,
-    THEME_TABLE_SORT_ASC, THEME_TABLE_SORT_DESC, THEME_TABLE_SORT_NONE,
+    THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_TYPE, THEME_NORMAL, THEME_PRIMARY,
+    THEME_TABLE_FILTER_ACTIVE, THEME_TABLE_FILTER_INACTIVE, THEME_TABLE_SORT_ASC,
+    THEME_TABLE_SORT_DESC, THEME_TABLE_SORT_NONE, Theme,
 };
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentVisuals, EventResult, Focusable,
@@ -42,8 +39,16 @@ impl<T: Component + Focusable + HandleEvent + RenderBuffer> TableCellComponent f
 #[derive(Clone)]
 pub enum TableCell {
     Text(String),
+    /// Like `Text` but with a per-cell foreground/background style override.
+    StyledText {
+        text: String,
+        style: Style,
+    },
     /// Like `Text` but shows a distinct string in the tooltip instead of the cell text.
-    TextWithTooltip { text: String, tooltip: String },
+    TextWithTooltip {
+        text: String,
+        tooltip: String,
+    },
     Component(Rc<RefCell<dyn TableCellComponent>>),
 }
 
@@ -52,8 +57,20 @@ impl TableCell {
         Self::Text(value.into())
     }
 
+    /// Apply a style override to this cell. Converts `Text` or `StyledText` to `StyledText`.
+    pub fn with_style(self, style: Style) -> Self {
+        let text = match self {
+            Self::Text(t) | Self::StyledText { text: t, .. } => t,
+            other => return other,
+        };
+        Self::StyledText { text, style }
+    }
+
     pub fn text_with_tooltip(text: impl Into<String>, tooltip: impl Into<String>) -> Self {
-        Self::TextWithTooltip { text: text.into(), tooltip: tooltip.into() }
+        Self::TextWithTooltip {
+            text: text.into(),
+            tooltip: tooltip.into(),
+        }
     }
 
     pub fn component(component: Rc<RefCell<dyn TableCellComponent>>) -> Self {
@@ -62,15 +79,24 @@ impl TableCell {
 
     fn display_text(&self) -> Option<&str> {
         match self {
-            Self::Text(t) | Self::TextWithTooltip { text: t, .. } => Some(t),
+            Self::Text(t)
+            | Self::StyledText { text: t, .. }
+            | Self::TextWithTooltip { text: t, .. } => Some(t),
             Self::Component(_) => None,
+        }
+    }
+
+    fn cell_style(&self) -> Option<Style> {
+        match self {
+            Self::StyledText { style, .. } => Some(*style),
+            _ => None,
         }
     }
 
     fn tooltip_text(&self) -> Option<&str> {
         match self {
             Self::TextWithTooltip { tooltip, .. } => Some(tooltip),
-            Self::Text(t) => Some(t),
+            Self::Text(t) | Self::StyledText { text: t, .. } => Some(t),
             Self::Component(_) => None,
         }
     }
@@ -114,6 +140,10 @@ pub struct TableColumn {
     pub header: String,
     pub width: u16,
     pub alignment: TableColumnAlignment,
+    /// Header alignment override. When `None` (default) the header uses the
+    /// same alignment as the cells. Set this to align the header differently
+    /// (e.g. left-aligned header over centred values).
+    pub header_alignment: Option<TableColumnAlignment>,
     /// If `true`, clicking the column header cycles the sort order (default: `true`).
     pub sortable: bool,
     /// If `true`, a sort-order glyph is rendered at the right edge of the header cell (default: `true`).
@@ -124,7 +154,21 @@ pub struct TableColumn {
 
 impl TableColumn {
     pub fn new(header: impl Into<String>, width: u16, alignment: TableColumnAlignment) -> Self {
-        Self { header: header.into(), width, alignment, sortable: true, show_sort: true, filterable: false }
+        Self {
+            header: header.into(),
+            width,
+            alignment,
+            header_alignment: None,
+            sortable: true,
+            show_sort: true,
+            filterable: false,
+        }
+    }
+
+    /// Override just the header alignment. Cells keep `self.alignment`.
+    pub fn with_header_alignment(mut self, alignment: TableColumnAlignment) -> Self {
+        self.header_alignment = Some(alignment);
+        self
     }
 }
 
@@ -132,6 +176,7 @@ impl TableColumn {
 pub enum TableColumnAlignment {
     Auto,
     Left,
+    Center,
     Right,
 }
 
@@ -151,6 +196,7 @@ pub struct TableViewState {
     pub selected_rows: HashSet<String>,
     pub selected_row_style: Style,
     pub hovered_row_style: Style,
+    pub row_highlight_enabled: bool,
     pub underline_header_row: bool,
     pub body_style: Style,
     pub sort_column: Option<usize>,
@@ -188,18 +234,32 @@ impl TableFilterPopup {
         checked_glyph: String,
         unchecked_glyph: String,
     ) -> Self {
-        let checked = applied.cloned().unwrap_or_else(|| all_values.iter().cloned().collect());
+        let checked = applied
+            .cloned()
+            .unwrap_or_else(|| all_values.iter().cloned().collect());
         let visible_values = all_values.clone();
         Self {
-            col, sort_order, search: String::new(), all_values, visible_values, checked,
-            highlighted: 0, scroll: 0,
-            text_style, highlight_style, check_style, checked_glyph, unchecked_glyph,
+            col,
+            sort_order,
+            search: String::new(),
+            all_values,
+            visible_values,
+            checked,
+            highlighted: 0,
+            scroll: 0,
+            text_style,
+            highlight_style,
+            check_style,
+            checked_glyph,
+            unchecked_glyph,
         }
     }
 
     fn update_search(&mut self, search: String) {
         let s = search.to_lowercase();
-        self.visible_values = self.all_values.iter()
+        self.visible_values = self
+            .all_values
+            .iter()
             .filter(|v| v.to_lowercase().contains(&s))
             .cloned()
             .collect();
@@ -215,14 +275,22 @@ impl TableFilterPopup {
     fn toggle_highlighted(&mut self) {
         if self.highlighted == 0 {
             if self.all_checked() {
-                for v in &self.visible_values { self.checked.remove(v); }
+                for v in &self.visible_values {
+                    self.checked.remove(v);
+                }
             } else {
-                for v in &self.visible_values { self.checked.insert(v.clone()); }
+                for v in &self.visible_values {
+                    self.checked.insert(v.clone());
+                }
             }
         } else {
             let idx = self.scroll + self.highlighted - 1;
             if let Some(v) = self.visible_values.get(idx).cloned() {
-                if self.checked.contains(&v) { self.checked.remove(&v); } else { self.checked.insert(v); }
+                if self.checked.contains(&v) {
+                    self.checked.remove(&v);
+                } else {
+                    self.checked.insert(v);
+                }
             }
         }
     }
@@ -249,7 +317,9 @@ impl TableFilterPopup {
     }
 
     fn applied_filter(&self) -> Option<HashSet<String>> {
-        if self.checked.len() == self.all_values.len() && self.all_values.iter().all(|v| self.checked.contains(v)) {
+        if self.checked.len() == self.all_values.len()
+            && self.all_values.iter().all(|v| self.checked.contains(v))
+        {
             None
         } else {
             Some(self.checked.clone())
@@ -316,6 +386,7 @@ impl<Id: Clone + Eq + Hash + 'static> TableView<Id> {
                 selected_rows: HashSet::new(),
                 selected_row_style: Style::default().bg(Color::Blue).fg(Color::White),
                 hovered_row_style: Style::default().bg(Color::Indexed(18)),
+                row_highlight_enabled: true,
                 underline_header_row: false,
                 body_style: Style::default(),
                 sort_column: None,
@@ -458,6 +529,11 @@ impl<Id: Clone + Eq + Hash + 'static> TableView<Id> {
         self
     }
 
+    pub fn with_row_highlight(mut self, enabled: bool) -> Self {
+        self.state.row_highlight_enabled = enabled;
+        self
+    }
+
     pub fn with_size(mut self, width: Option<u16>, height: Option<u16>) -> Self {
         self.size_constraint = SizeConstraint::new(width, height);
         self
@@ -475,13 +551,17 @@ impl<Id: Clone + Eq + Hash + 'static> TableView<Id> {
         }
 
         let rows = self.flat_rows();
-        let pane =
-            table_scroll_pane_state(&self.state, &rows).with_window_size(body_area.height as usize, body_area.width as usize);
-        let row_visual = pane.visible_range().0.saturating_add(row.saturating_sub(body_area.y) as usize);
+        let pane = table_scroll_pane_state(&self.state, &rows)
+            .with_window_size(body_area.height as usize, body_area.width as usize);
+        let row_visual = pane
+            .visible_range()
+            .0
+            .saturating_add(row.saturating_sub(body_area.y) as usize);
         let row_index = visual_row_to_table_row(&rows, row_visual)?;
         let row_data = rows.get(row_index)?;
         let visible_x_start = pane.visible_x_range().0;
-        let absolute_x = visible_x_start.saturating_add(column.saturating_sub(body_area.x) as usize);
+        let absolute_x =
+            visible_x_start.saturating_add(column.saturating_sub(body_area.x) as usize);
         let column_index = table_column_at_x(&self.state, absolute_x)?;
         let text = row_data
             .cells
@@ -610,13 +690,23 @@ impl<Id: Clone + Eq + Hash + 'static> TableView<Id> {
     }
 
     fn open_filter_popup(&mut self, col_idx: usize) {
-        let mut values: Vec<String> = self.original_rows.iter()
-            .filter_map(|r| r.cells.get(col_idx).and_then(|c| c.display_text().map(|t| t.to_string())))
+        let mut values: Vec<String> = self
+            .original_rows
+            .iter()
+            .filter_map(|r| {
+                r.cells
+                    .get(col_idx)
+                    .and_then(|c| c.display_text().map(|t| t.to_string()))
+            })
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
         values.sort();
-        let applied = self.state.column_filter_values.get(col_idx).and_then(|f| f.as_ref());
+        let applied = self
+            .state
+            .column_filter_values
+            .get(col_idx)
+            .and_then(|f| f.as_ref());
         let sort_order = if self.state.sort_column == Some(col_idx) {
             self.state.sort_order
         } else {
@@ -626,16 +716,31 @@ impl<Id: Clone + Eq + Hash + 'static> TableView<Id> {
         let text_style = self.state.body_style;
         let primary = self.state.selected_row_style;
         let highlight_style = primary;
-        let check_style = Style::default().fg(
-            self.visuals.style(VIS_CHECKBOX_GLYPH_STYLE)
-                .and_then(|s| s.fg)
-                .unwrap_or(Color::Gray)
-        );
-        let checked_glyph = self.visuals.text(VIS_CHECKBOX_CHECKED_GLYPH).unwrap_or("\u{2611}").to_string();
-        let unchecked_glyph = self.visuals.text(VIS_CHECKBOX_UNCHECKED_GLYPH).unwrap_or("\u{2610}").to_string();
+        let check_style = Style::default().fg(self
+            .visuals
+            .style(VIS_CHECKBOX_GLYPH_STYLE)
+            .and_then(|s| s.fg)
+            .unwrap_or(Color::Gray));
+        let checked_glyph = self
+            .visuals
+            .text(VIS_CHECKBOX_CHECKED_GLYPH)
+            .unwrap_or("\u{2611}")
+            .to_string();
+        let unchecked_glyph = self
+            .visuals
+            .text(VIS_CHECKBOX_UNCHECKED_GLYPH)
+            .unwrap_or("\u{2610}")
+            .to_string();
         self.filter_popup = Some(TableFilterPopup::new(
-            col_idx, sort_order, values, applied,
-            text_style, highlight_style, check_style, checked_glyph, unchecked_glyph,
+            col_idx,
+            sort_order,
+            values,
+            applied,
+            text_style,
+            highlight_style,
+            check_style,
+            checked_glyph,
+            unchecked_glyph,
         ));
     }
 
@@ -644,7 +749,8 @@ impl<Id: Clone + Eq + Hash + 'static> TableView<Id> {
     }
 
     fn apply_filter_popup(&mut self, bus: &mut EventBus)
-    where Id: Into<CoreId>
+    where
+        Id: Into<CoreId>,
     {
         if let Some(popup) = self.filter_popup.take() {
             let col = popup.col;
@@ -672,15 +778,21 @@ impl<Id: Clone + Eq + Hash + 'static> TableView<Id> {
             bus.publish(UiAction::TableFiltered {
                 id: self.id.clone().into(),
                 column_index: col,
-                filter_text: applied.as_ref()
+                filter_text: applied
+                    .as_ref()
                     .map(|s| s.iter().cloned().collect::<Vec<_>>().join(","))
                     .unwrap_or_default(),
             });
         }
     }
 
-    fn handle_popup_key(&mut self, key: crossterm::event::KeyEvent, bus: &mut EventBus) -> EventResult
-    where Id: Into<CoreId>
+    fn handle_popup_key(
+        &mut self,
+        key: crossterm::event::KeyEvent,
+        bus: &mut EventBus,
+    ) -> EventResult
+    where
+        Id: Into<CoreId>,
     {
         match key.code {
             crossterm::event::KeyCode::Esc => {
@@ -692,7 +804,9 @@ impl<Id: Clone + Eq + Hash + 'static> TableView<Id> {
                 EventResult::Handled
             }
             crossterm::event::KeyCode::Up => {
-                if let Some(popup) = &mut self.filter_popup { popup.scroll_up(); }
+                if let Some(popup) = &mut self.filter_popup {
+                    popup.scroll_up();
+                }
                 EventResult::Handled
             }
             crossterm::event::KeyCode::Down => {
@@ -702,7 +816,9 @@ impl<Id: Clone + Eq + Hash + 'static> TableView<Id> {
                 EventResult::Handled
             }
             crossterm::event::KeyCode::Char(' ') => {
-                if let Some(popup) = &mut self.filter_popup { popup.toggle_highlighted(); }
+                if let Some(popup) = &mut self.filter_popup {
+                    popup.toggle_highlighted();
+                }
                 EventResult::Handled
             }
             // Tab cycles sort order: None → Ascending → Descending → None
@@ -754,17 +870,27 @@ impl<Id: Clone + Eq + Hash + 'static> TableView<Id> {
         if let (Some(col_idx), order) = (self.state.sort_column, self.state.sort_order) {
             if order != SortOrder::None {
                 rows.sort_by(|a, b| {
-                    let a_key = a.cells.get(col_idx)
+                    let a_key = a
+                        .cells
+                        .get(col_idx)
                         .and_then(|c| c.display_text().map(str::to_string))
                         .unwrap_or_default();
-                    let b_key = b.cells.get(col_idx)
+                    let b_key = b
+                        .cells
+                        .get(col_idx)
                         .and_then(|c| c.display_text().map(str::to_string))
                         .unwrap_or_default();
                     let cmp = match (a_key.trim().parse::<f64>(), b_key.trim().parse::<f64>()) {
-                        (Ok(af), Ok(bf)) => af.partial_cmp(&bf).unwrap_or(std::cmp::Ordering::Equal),
+                        (Ok(af), Ok(bf)) => {
+                            af.partial_cmp(&bf).unwrap_or(std::cmp::Ordering::Equal)
+                        }
                         _ => a_key.cmp(&b_key),
                     };
-                    if order == SortOrder::Descending { cmp.reverse() } else { cmp }
+                    if order == SortOrder::Descending {
+                        cmp.reverse()
+                    } else {
+                        cmp
+                    }
                 });
             }
         }
@@ -804,7 +930,9 @@ pub fn draw_table_view(
         if state.rows.is_empty() {
             "0-0".to_string()
         } else {
-            let start_row = visual_row_to_table_row(&flat_rows, start).map(|row| row + 1).unwrap_or(0);
+            let start_row = visual_row_to_table_row(&flat_rows, start)
+                .map(|row| row + 1)
+                .unwrap_or(0);
             let end_row = visual_row_to_table_row(&flat_rows, end.saturating_sub(1))
                 .map(|row| row + 1)
                 .unwrap_or(0);
@@ -821,7 +949,11 @@ pub fn draw_table_view(
                 &rows_status,
                 area.width.saturating_sub(2) as usize,
             ))
-            .with_style(state.body_style.fg(border.style().fg.unwrap_or(Color::Reset)));
+            .with_style(
+                state
+                    .body_style
+                    .fg(border.style().fg.unwrap_or(Color::Reset)),
+            );
         let _ = titled_border.render(frame, outer);
     }
 
@@ -842,57 +974,65 @@ pub fn draw_table_view(
         rendered_filter_glyphs,
     );
 
-    draw_scroll_pane(frame, body_area, &pane, |frame, content_area, y_range, x_range| {
-        frame.render_widget(Paragraph::new("").style(state.body_style), content_area);
-        let mut cursor_y = content_area.y;
-        let row_heights = row_heights(&flat_rows);
-        let mut checkbox_hits = Vec::new();
-        let mut toggle_hits = Vec::new();
-        let mut row_hits = Vec::new();
+    draw_scroll_pane(
+        frame,
+        body_area,
+        &pane,
+        |frame, content_area, y_range, x_range| {
+            frame.render_widget(Paragraph::new("").style(state.body_style), content_area);
+            let mut cursor_y = content_area.y;
+            let row_heights = row_heights(&flat_rows);
+            let mut checkbox_hits = Vec::new();
+            let mut toggle_hits = Vec::new();
+            let mut row_hits = Vec::new();
 
-        for (row_index, row) in flat_rows.iter().enumerate() {
-            let row_visual_start = row_visual_offset(&row_heights, row_index);
-            let row_height = row_heights[row_index];
-            let row_visual_end = row_visual_start.saturating_add(row_height);
-            if row_visual_end <= y_range.0 || row_visual_start >= y_range.1 {
-                continue;
+            for (row_index, row) in flat_rows.iter().enumerate() {
+                let row_visual_start = row_visual_offset(&row_heights, row_index);
+                let row_height = row_heights[row_index];
+                let row_visual_end = row_visual_start.saturating_add(row_height);
+                if row_visual_end <= y_range.0 || row_visual_start >= y_range.1 {
+                    continue;
+                }
+
+                let visible_start = row_visual_start.max(y_range.0);
+                let visible_end = row_visual_end.min(y_range.1);
+                let visible_height = visible_end.saturating_sub(visible_start) as u16;
+                if visible_height == 0 {
+                    continue;
+                }
+
+                let row_area =
+                    Rect::new(content_area.x, cursor_y, content_area.width, visible_height);
+                row_hits.push((row_index, row_area));
+                let row_style = if state.row_highlight_enabled
+                    && state.selected_row.as_deref() == Some(row.id.as_str())
+                {
+                    state.selected_row_style
+                } else if state.row_highlight_enabled && state.hovered_row == Some(row_index) {
+                    state.hovered_row_style
+                } else {
+                    state.body_style
+                };
+                frame.render_widget(Paragraph::new("").style(row_style), row_area);
+
+                render_table_row(
+                    frame,
+                    state,
+                    visuals,
+                    row,
+                    row_area,
+                    x_range,
+                    row_style,
+                    &mut checkbox_hits,
+                    &mut toggle_hits,
+                );
+                cursor_y = cursor_y.saturating_add(visible_height);
             }
-
-            let visible_start = row_visual_start.max(y_range.0);
-            let visible_end = row_visual_end.min(y_range.1);
-            let visible_height = visible_end.saturating_sub(visible_start) as u16;
-            if visible_height == 0 {
-                continue;
-            }
-
-            let row_area = Rect::new(content_area.x, cursor_y, content_area.width, visible_height);
-            row_hits.push((row_index, row_area));
-            let row_style = if state.selected_row.as_deref() == Some(row.id.as_str()) {
-                state.selected_row_style
-            } else if state.hovered_row == Some(row_index) {
-                state.hovered_row_style
-            } else {
-                state.body_style
-            };
-            frame.render_widget(Paragraph::new("").style(row_style), row_area);
-
-            render_table_row(
-                frame,
-                state,
-                visuals,
-                row,
-                row_area,
-                x_range,
-                row_style,
-                &mut checkbox_hits,
-                &mut toggle_hits,
-            );
-            cursor_y = cursor_y.saturating_add(visible_height);
-        }
-        *rendered_row_checkboxes.borrow_mut() = checkbox_hits;
-        *rendered_row_toggles.borrow_mut() = toggle_hits;
-        *rendered_row_areas.borrow_mut() = row_hits;
-    });
+            *rendered_row_checkboxes.borrow_mut() = checkbox_hits;
+            *rendered_row_toggles.borrow_mut() = toggle_hits;
+            *rendered_row_areas.borrow_mut() = row_hits;
+        },
+    );
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Identified<Id> for TableView<Id> {
@@ -945,8 +1085,12 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
                     return self.handle_popup_key(key, bus);
                 }
                 match key.code {
-                    crossterm::event::KeyCode::Up => self.handle_event(area, UiRawEvent::MoveUp, bus),
-                    crossterm::event::KeyCode::Down => self.handle_event(area, UiRawEvent::MoveDown, bus),
+                    crossterm::event::KeyCode::Up => {
+                        self.handle_event(area, UiRawEvent::MoveUp, bus)
+                    }
+                    crossterm::event::KeyCode::Down => {
+                        self.handle_event(area, UiRawEvent::MoveDown, bus)
+                    }
                     crossterm::event::KeyCode::Left => self.handle_event(
                         area,
                         UiRawEvent::ScrollLeft {
@@ -988,7 +1132,12 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
                         &table_scroll_pane_state(&self.state, &self.flat_rows())
                             .with_window_size(body_area.height as usize, body_area.width as usize),
                     );
-                    bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Up, 3));
+                    bus.publish(build_scroll_action_step(
+                        &self.id,
+                        &pane,
+                        ScrollActionKind::Up,
+                        3,
+                    ));
                 }
                 EventResult::Handled
             }
@@ -1014,7 +1163,12 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
                         &table_scroll_pane_state(&self.state, &self.flat_rows())
                             .with_window_size(body_area.height as usize, body_area.width as usize),
                     );
-                    bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Down, 3));
+                    bus.publish(build_scroll_action_step(
+                        &self.id,
+                        &pane,
+                        ScrollActionKind::Down,
+                        3,
+                    ));
                 }
                 EventResult::Handled
             }
@@ -1027,7 +1181,12 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
                         &table_scroll_pane_state(&self.state, &self.flat_rows())
                             .with_window_size(body_area.height as usize, body_area.width as usize),
                     );
-                    bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Left, 3));
+                    bus.publish(build_scroll_action_step(
+                        &self.id,
+                        &pane,
+                        ScrollActionKind::Left,
+                        3,
+                    ));
                 }
                 EventResult::Handled
             }
@@ -1040,7 +1199,12 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
                         &table_scroll_pane_state(&self.state, &self.flat_rows())
                             .with_window_size(body_area.height as usize, body_area.width as usize),
                     );
-                    bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Right, 3));
+                    bus.publish(build_scroll_action_step(
+                        &self.id,
+                        &pane,
+                        ScrollActionKind::Right,
+                        3,
+                    ));
                 }
                 EventResult::Handled
             }
@@ -1063,7 +1227,11 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
                     );
                     if scroll_corner_hit(body_area, &pane, column, row) {
                         bus.publish(build_scroll_action(&self.id, &pane, ScrollActionKind::Down));
-                        bus.publish(build_scroll_action(&self.id, &pane, ScrollActionKind::Right));
+                        bus.publish(build_scroll_action(
+                            &self.id,
+                            &pane,
+                            ScrollActionKind::Right,
+                        ));
                         return EventResult::Handled;
                     }
                     if let Some(drag) = start_scroll_drag(body_area, &pane, column, row) {
@@ -1075,7 +1243,9 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
                                 ScrollThumbHit::Horizontal => crate::traits::ScrollAxis::Horizontal,
                             }),
                         ));
-                        if let Some(offset) = drag_scroll_to_offset(body_area, &pane, drag, column, row) {
+                        if let Some(offset) =
+                            drag_scroll_to_offset(body_area, &pane, drag, column, row)
+                        {
                             match drag.target {
                                 crate::components::scroll_pane::ScrollThumbHit::Vertical => {
                                     let mut next = pane.clone();
@@ -1083,7 +1253,9 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
                                     bus.publish(build_scroll_action(
                                         &self.id,
                                         &next,
-                                        ScrollActionKind::Dragged(crate::traits::ScrollAxis::Vertical),
+                                        ScrollActionKind::Dragged(
+                                            crate::traits::ScrollAxis::Vertical,
+                                        ),
                                     ));
                                     self.state.scroll = offset;
                                 }
@@ -1093,7 +1265,9 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
                                     bus.publish(build_scroll_action(
                                         &self.id,
                                         &next,
-                                        ScrollActionKind::Dragged(crate::traits::ScrollAxis::Horizontal),
+                                        ScrollActionKind::Dragged(
+                                            crate::traits::ScrollAxis::Horizontal,
+                                        ),
                                     ));
                                     self.state.x_scroll = offset;
                                 }
@@ -1131,20 +1305,36 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
                 }
                 // If popup open, handle clicks inside/outside it
                 if self.filter_popup.is_some() {
-                    if let Some(content) = table_content_area(area, &self.state, self.chrome.visual()) {
+                    if let Some(content) =
+                        table_content_area(area, &self.state, self.chrome.visual())
+                    {
                         if let Some(popup) = &self.filter_popup {
-                            let ranges = column_virtual_ranges(&self.state.columns, self.state.column_separator);
+                            let ranges = column_virtual_ranges(
+                                &self.state.columns,
+                                self.state.column_separator,
+                            );
                             if let Some((col_start, _)) = ranges.get(popup.col).copied() {
                                 let x_scroll = self.state.x_scroll;
                                 if col_start >= x_scroll {
-                                    let screen_x = content.x.saturating_add((col_start - x_scroll) as u16);
+                                    let screen_x =
+                                        content.x.saturating_add((col_start - x_scroll) as u16);
                                     let col_width = self.state.columns[popup.col].width as u16;
-                                    let popup_width = col_width.max(26).min(area.right().saturating_sub(screen_x));
+                                    let popup_width = col_width
+                                        .max(26)
+                                        .min(area.right().saturating_sub(screen_x));
                                     let list_rows = popup.visible_values.len().min(8) as u16;
-                                    let popup_height = (list_rows + 5).min(area.bottom().saturating_sub(content.y + 1));
-                                    let popup_area = Rect::new(screen_x, content.y + 1, popup_width, popup_height);
-                                    let in_popup = column >= popup_area.x && column < popup_area.x + popup_area.width
-                                        && row >= popup_area.y && row < popup_area.y + popup_area.height;
+                                    let popup_height = (list_rows + 5)
+                                        .min(area.bottom().saturating_sub(content.y + 1));
+                                    let popup_area = Rect::new(
+                                        screen_x,
+                                        content.y + 1,
+                                        popup_width,
+                                        popup_height,
+                                    );
+                                    let in_popup = column >= popup_area.x
+                                        && column < popup_area.x + popup_area.width
+                                        && row >= popup_area.y
+                                        && row < popup_area.y + popup_area.height;
                                     if !in_popup {
                                         // Apply on click-outside (like Excel); Esc cancels
                                         self.apply_filter_popup(bus);
@@ -1167,7 +1357,11 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
                                         } else if inner_row > 1 {
                                             // List row clicked (inner_row 1 is search row, skip)
                                             let list_row = inner_row - 2;
-                                            let list_idx = self.filter_popup.as_ref().map(|p| p.scroll + list_row).unwrap_or(0);
+                                            let list_idx = self
+                                                .filter_popup
+                                                .as_ref()
+                                                .map(|p| p.scroll + list_row)
+                                                .unwrap_or(0);
                                             if let Some(popup) = &mut self.filter_popup {
                                                 popup.highlighted = list_idx;
                                                 popup.toggle_highlighted();
@@ -1188,10 +1382,12 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
                     let pane = table_scroll_pane_state(&self.state, &flat_rows)
                         .with_window_size(content.height as usize, content.width as usize);
                     let visible_x_start = pane.visible_x_range().0;
-                    let absolute_x = visible_x_start.saturating_add(column.saturating_sub(content.x) as usize);
+                    let absolute_x =
+                        visible_x_start.saturating_add(column.saturating_sub(content.x) as usize);
                     if row == content.y {
                         // Check filter glyph hit first
-                        let filter_glyph_hit = self.rendered_filter_glyphs
+                        let filter_glyph_hit = self
+                            .rendered_filter_glyphs
                             .borrow()
                             .iter()
                             .find(|(_, rect)| point_in_rect(column, row, *rect))
@@ -1222,9 +1418,8 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
                     .borrow()
                     .is_some_and(|rect| point_in_rect(column, row, rect))
                 {
-                    let all_selected =
-                        !self.state.selected_rows.is_empty()
-                            && self.state.selected_rows.len() == self.all_row_ids().len();
+                    let all_selected = !self.state.selected_rows.is_empty()
+                        && self.state.selected_rows.len() == self.all_row_ids().len();
                     self.set_all_rows_selected(!all_selected, bus);
                     return EventResult::Handled;
                 }
@@ -1262,15 +1457,15 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
                                 column_index,
                             });
                             let now = Instant::now();
-                            let is_double = self
-                                .last_left_click
-                                .as_ref()
-                                .is_some_and(|(last_row_id, last_row, last_col, last_at)| {
+                            let is_double = self.last_left_click.as_ref().is_some_and(
+                                |(last_row_id, last_row, last_col, last_at)| {
                                     last_row_id == &row_data.id
                                         && *last_row == row_index
                                         && *last_col == column_index
-                                        && now.duration_since(*last_at) <= Duration::from_millis(500)
-                                });
+                                        && now.duration_since(*last_at)
+                                            <= Duration::from_millis(500)
+                                },
+                            );
                             if is_double {
                                 bus.publish(UiAction::TableCellDoubleClicked {
                                     id: self.id.clone().into(),
@@ -1313,7 +1508,8 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
                 let Some(drag) = self.scroll_drag else {
                     return EventResult::Bubble;
                 };
-                let Some(content) = table_content_area(area, &self.state, self.chrome.visual()) else {
+                let Some(content) = table_content_area(area, &self.state, self.chrome.visual())
+                else {
                     return EventResult::Bubble;
                 };
                 let Some(body_area) = table_body_area(content) else {
@@ -1350,7 +1546,8 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TableView<I
             }
             UiRawEvent::MouseUp { .. } => {
                 if let Some(drag) = self.scroll_drag
-                    && let Some(content) = table_content_area(area, &self.state, self.chrome.visual())
+                    && let Some(content) =
+                        table_content_area(area, &self.state, self.chrome.visual())
                     && let Some(body_area) = table_body_area(content)
                 {
                     let pane = table_scroll_pane_state(&self.state, &self.flat_rows())
@@ -1417,13 +1614,26 @@ impl<Id: Clone + Eq + Hash + 'static> Render for TableView<Id> {
                     if col_start >= x_scroll {
                         let screen_x = content.x.saturating_add((col_start - x_scroll) as u16);
                         let col_width = state.columns[popup.col].width as u16;
-                        let col_header = state.columns.get(popup.col).map(|c| c.header.as_str()).unwrap_or("");
-                        let popup_width = col_width.max(26).min(area.right().saturating_sub(screen_x));
+                        let col_header = state
+                            .columns
+                            .get(popup.col)
+                            .map(|c| c.header.as_str())
+                            .unwrap_or("");
+                        let popup_width =
+                            col_width.max(26).min(area.right().saturating_sub(screen_x));
                         let list_rows = popup.visible_values.len().min(8) as u16;
-                        let popup_height = (list_rows + 5).min(area.bottom().saturating_sub(content.y + 1));
+                        let popup_height =
+                            (list_rows + 5).min(area.bottom().saturating_sub(content.y + 1));
                         if popup_width >= 6 && popup_height >= 5 {
-                            let popup_area = Rect::new(screen_x, content.y + 1, popup_width, popup_height);
-                            render_filter_popup(frame, popup, popup_area, &resolved_theme, col_header);
+                            let popup_area =
+                                Rect::new(screen_x, content.y + 1, popup_width, popup_height);
+                            render_filter_popup(
+                                frame,
+                                popup,
+                                popup_area,
+                                &resolved_theme,
+                                col_header,
+                            );
                             new_popup_area = Some(popup_area);
                         }
                     }
@@ -1464,8 +1674,7 @@ impl<Id: Clone + Eq + Hash + 'static> Component for TableView<Id> {
         let min = self.size_constraint.apply_to(ComponentSize::new(
             (self.state.columns.len().max(1).min(u16::MAX as usize) as u16)
                 .saturating_add(border.width_overhead()),
-            min_height
-                .saturating_add(self.state.padding.height_overhead()),
+            min_height.saturating_add(self.state.padding.height_overhead()),
         ));
         SizeHint::new(min, preferred, None)
     }
@@ -1500,8 +1709,8 @@ pub fn table_row_index_from_point(
     let Some(body_area) = table_body_area(content) else {
         return None;
     };
-    let pane =
-        table_scroll_pane_state(state, &flat_rows).with_window_size(body_area.height as usize, body_area.width as usize);
+    let pane = table_scroll_pane_state(state, &flat_rows)
+        .with_window_size(body_area.height as usize, body_area.width as usize);
     let rects = compute_scrollbar_rects(body_area, &pane);
     let content_w = rects
         .vertical
@@ -1620,7 +1829,15 @@ fn render_table_header(
         &mut Vec::new(),
         &mut Vec::new(),
     );
-    render_sort_indicators(frame.buffer_mut(), header_area, state, x_range, theme, state.underline_header_row, rendered_filter_glyphs);
+    render_sort_indicators(
+        frame.buffer_mut(),
+        header_area,
+        state,
+        x_range,
+        theme,
+        state.underline_header_row,
+        rendered_filter_glyphs,
+    );
 }
 
 fn render_table_row(
@@ -1697,9 +1914,13 @@ fn render_columns(
                 let glyph = if !state.selected_rows.is_empty()
                     && state.selected_rows.len() == count_table_rows(&state.rows)
                 {
-                    visuals.text(VIS_CHECKBOX_CHECKED_GLYPH).unwrap_or("\u{2611}")
+                    visuals
+                        .text(VIS_CHECKBOX_CHECKED_GLYPH)
+                        .unwrap_or("\u{2611}")
                 } else {
-                    visuals.text(VIS_CHECKBOX_UNCHECKED_GLYPH).unwrap_or("\u{2610}")
+                    visuals
+                        .text(VIS_CHECKBOX_UNCHECKED_GLYPH)
+                        .unwrap_or("\u{2610}")
                 };
                 let mut glyph_style = base_style;
                 if state.underline_header_row {
@@ -1708,9 +1929,7 @@ fn render_columns(
                 let slot_start = local_x;
                 local_x = local_x.saturating_add(TABLE_CHECKBOX_SLOT_WIDTH.min(cell_width));
                 let centered_start = slot_start.saturating_add(
-                    TABLE_CHECKBOX_SLOT_WIDTH
-                        .saturating_sub(screen_width(glyph))
-                        / 2,
+                    TABLE_CHECKBOX_SLOT_WIDTH.saturating_sub(screen_width(glyph)) / 2,
                 );
                 let _ = render_prefix_to_buffer(
                     &mut row_buffer,
@@ -1719,17 +1938,24 @@ fn render_columns(
                     cell_area,
                     centered_start,
                 );
-                if let Some(rect) =
-                    visible_cell_rect(area, x_range, cell_start.saturating_add(centered_start), screen_width(glyph))
-                {
+                if let Some(rect) = visible_cell_rect(
+                    area,
+                    x_range,
+                    cell_start.saturating_add(centered_start),
+                    screen_width(glyph),
+                ) {
                     *rendered_header_checkbox.borrow_mut() = Some(rect);
                 }
             } else if let Some(row) = row {
                 if state.row_checkboxes {
                     let glyph = if state.selected_rows.contains(&row.id) {
-                        visuals.text(VIS_CHECKBOX_CHECKED_GLYPH).unwrap_or("\u{2611}")
+                        visuals
+                            .text(VIS_CHECKBOX_CHECKED_GLYPH)
+                            .unwrap_or("\u{2611}")
                     } else {
-                        visuals.text(VIS_CHECKBOX_UNCHECKED_GLYPH).unwrap_or("\u{2610}")
+                        visuals
+                            .text(VIS_CHECKBOX_UNCHECKED_GLYPH)
+                            .unwrap_or("\u{2610}")
                     };
                     let glyph_width = screen_width(glyph);
                     let glyph_style = merged_prefix_style(
@@ -1738,9 +1964,8 @@ fn render_columns(
                     );
                     let slot_start = local_x;
                     local_x = local_x.saturating_add(TABLE_CHECKBOX_SLOT_WIDTH.min(cell_width));
-                    let centered_start = slot_start.saturating_add(
-                        TABLE_CHECKBOX_SLOT_WIDTH.saturating_sub(glyph_width) / 2,
-                    );
+                    let centered_start = slot_start
+                        .saturating_add(TABLE_CHECKBOX_SLOT_WIDTH.saturating_sub(glyph_width) / 2);
                     let _ = render_prefix_to_buffer(
                         &mut row_buffer,
                         glyph,
@@ -1818,13 +2043,17 @@ fn render_columns(
         if let Some(cells) = cells {
             match cells.get(index) {
                 Some(cell) if cell.display_text().is_some() => {
+                    let effective_style = cell
+                        .cell_style()
+                        .map(|s| base_style.patch(s))
+                        .unwrap_or(base_style);
                     render_text_cell_to_buffer(
                         &mut row_buffer,
                         cell.display_text().unwrap_or(""),
                         column,
                         cell_area,
                         local_x,
-                        base_style,
+                        effective_style,
                     );
                 }
                 Some(TableCell::Component(component)) if render_components => {
@@ -1836,16 +2065,19 @@ fn render_columns(
                             width,
                             cell_area.height,
                         );
-                        component.borrow().render_buffer(shifted_area, &mut row_buffer);
+                        component
+                            .borrow()
+                            .render_buffer(shifted_area, &mut row_buffer);
                     }
                 }
                 _ => {}
             }
         } else {
-            render_text_cell_to_buffer(
+            let header_alignment = column.header_alignment.unwrap_or(column.alignment);
+            render_text_cell_to_buffer_aligned(
                 &mut row_buffer,
                 &column.header,
-                column,
+                header_alignment,
                 cell_area,
                 local_x,
                 base_style,
@@ -1864,13 +2096,30 @@ fn render_columns(
         }
     }
 
-    blit_row_slice(frame.buffer_mut(), area, &row_buffer, viewport_start, viewport_end);
+    blit_row_slice(
+        frame.buffer_mut(),
+        area,
+        &row_buffer,
+        viewport_start,
+        viewport_end,
+    );
 }
 
 fn render_text_cell_to_buffer(
     buf: &mut Buffer,
     text: &str,
     column: &TableColumn,
+    area: Rect,
+    local_x: usize,
+    style: Style,
+) {
+    render_text_cell_to_buffer_aligned(buf, text, column.alignment, area, local_x, style);
+}
+
+fn render_text_cell_to_buffer_aligned(
+    buf: &mut Buffer,
+    text: &str,
+    alignment: TableColumnAlignment,
     area: Rect,
     local_x: usize,
     style: Style,
@@ -1884,12 +2133,12 @@ fn render_text_cell_to_buffer(
     }
 
     let available_width = area.width as usize - local_x;
-    let right_aligned = match column.alignment {
-        TableColumnAlignment::Auto => is_numeric_like(text),
-        TableColumnAlignment::Left => false,
-        TableColumnAlignment::Right => true,
+    let cell = match alignment {
+        TableColumnAlignment::Center => fit_cell_center(text, available_width),
+        TableColumnAlignment::Auto => fit_cell(text, available_width, is_numeric_like(text)),
+        TableColumnAlignment::Left => fit_cell(text, available_width, false),
+        TableColumnAlignment::Right => fit_cell(text, available_width, true),
     };
-    let cell = fit_cell(text, available_width, right_aligned);
     let visible = slice_display(&cell, 0, available_width);
     let widget = Paragraph::new(visible).style(style);
     widget.render(
@@ -1933,7 +2182,11 @@ fn render_sort_indicators(
     let glyph_filter_inactive = theme.text_or_default(THEME_TABLE_FILTER_INACTIVE, "\u{2262}");
     let glyph_filter_active = theme.text_or_default(THEME_TABLE_FILTER_ACTIVE, "\u{2261}");
     let ranges = column_virtual_ranges(&state.columns, state.column_separator);
-    let underline_mod = if underline { Modifier::UNDERLINED } else { Modifier::empty() };
+    let underline_mod = if underline {
+        Modifier::UNDERLINED
+    } else {
+        Modifier::empty()
+    };
     let mut new_hits: Vec<(usize, Rect)> = Vec::new();
 
     for (col_idx, column) in state.columns.iter().enumerate() {
@@ -1943,10 +2196,16 @@ fn render_sort_indicators(
             // Filterable: show ONLY the filter icon at col_end-1, no sort glyph.
             // Style matches the rest of the header (plain header_style) in both states.
             // The glyph change (⛉→⛊) distinguishes inactive vs active.
-            let has_active_filter = state.column_filter_values.get(col_idx)
+            let has_active_filter = state
+                .column_filter_values
+                .get(col_idx)
                 .and_then(|f| f.as_ref())
                 .is_some();
-            let filter_glyph = if has_active_filter { &glyph_filter_active } else { &glyph_filter_inactive };
+            let filter_glyph = if has_active_filter {
+                &glyph_filter_active
+            } else {
+                &glyph_filter_inactive
+            };
             let filter_vx = col_end.saturating_sub(1);
             if filter_vx >= x_range.0 && filter_vx < x_range.1 {
                 let screen_x = header_area.x.saturating_add((filter_vx - x_range.0) as u16);
@@ -2005,15 +2264,19 @@ fn render_filter_popup(
         .with_title(col_header)
         .with_style(Style::default().fg(border_fg).bg(bg));
     let _ = border.render(frame, area);
-    let Some(content) = border.content_area(area) else { return; };
-    if content.height < 3 { return; }
+    let Some(content) = border.content_area(area) else {
+        return;
+    };
+    if content.height < 3 {
+        return;
+    }
 
     let w = content.width as usize;
 
     // Row 0: sort row — Tab key (or click) cycles sort order
     let sort_label = match popup.sort_order {
-        SortOrder::None      => "Sort: \u{2195} None   [Tab]",
-        SortOrder::Ascending  => "Sort: \u{2191} A\u{2192}Z   [Tab]",
+        SortOrder::None => "Sort: \u{2195} None   [Tab]",
+        SortOrder::Ascending => "Sort: \u{2191} A\u{2192}Z   [Tab]",
         SortOrder::Descending => "Sort: \u{2193} Z\u{2192}A   [Tab]",
     };
     let sort_text = clip_to_width(sort_label, w);
@@ -2031,19 +2294,33 @@ fn render_filter_popup(
     );
 
     // Rows 2+: checkbox list
-    let list_area = Rect::new(content.x, content.y + 2, content.width, content.height.saturating_sub(2));
+    let list_area = Rect::new(
+        content.x,
+        content.y + 2,
+        content.width,
+        content.height.saturating_sub(2),
+    );
     let max_visible = list_area.height as usize;
     let total_list_items = popup.visible_values.len() + 1; // +1 for "Select All"
 
     for screen_row in 0..max_visible {
         let list_idx = popup.scroll + screen_row;
-        if list_idx >= total_list_items { break; }
+        if list_idx >= total_list_items {
+            break;
+        }
 
         let row_y = list_area.y + screen_row as u16;
         let is_highlighted = list_idx == popup.highlighted;
-        let row_style = if is_highlighted { popup.highlight_style } else { popup.text_style };
+        let row_style = if is_highlighted {
+            popup.highlight_style
+        } else {
+            popup.text_style
+        };
 
-        frame.render_widget(Paragraph::new("").style(row_style), Rect::new(list_area.x, row_y, list_area.width, 1));
+        frame.render_widget(
+            Paragraph::new("").style(row_style),
+            Rect::new(list_area.x, row_y, list_area.width, 1),
+        );
 
         let (checked, label) = if list_idx == 0 {
             (popup.all_checked(), "(Select All)".to_string())
@@ -2052,14 +2329,28 @@ fn render_filter_popup(
             (popup.checked.contains(val.as_str()), val.clone())
         };
 
-        let check_glyph = if checked { &popup.checked_glyph } else { &popup.unchecked_glyph };
-        let glyph_style = if is_highlighted { popup.highlight_style } else { popup.check_style };
-        let label_clipped = clip_to_width(&label, w.saturating_sub(screen_width(check_glyph.as_str()) + 1));
+        let check_glyph = if checked {
+            &popup.checked_glyph
+        } else {
+            &popup.unchecked_glyph
+        };
+        let glyph_style = if is_highlighted {
+            popup.highlight_style
+        } else {
+            popup.check_style
+        };
+        let label_clipped = clip_to_width(
+            &label,
+            w.saturating_sub(screen_width(check_glyph.as_str()) + 1),
+        );
         let line = ratatui::text::Line::from(vec![
             Span::styled(check_glyph.clone(), glyph_style),
             Span::styled(format!(" {label_clipped}"), row_style),
         ]);
-        frame.render_widget(Paragraph::new(line), Rect::new(list_area.x, row_y, list_area.width, 1));
+        frame.render_widget(
+            Paragraph::new(line),
+            Rect::new(list_area.x, row_y, list_area.width, 1),
+        );
     }
 }
 
@@ -2091,17 +2382,15 @@ fn render_prefix_to_buffer(
     if width == 0 {
         return local_x;
     }
-    Paragraph::new(visible)
-        .style(style)
-        .render(
-            Rect::new(
-                area.x.saturating_add(local_x as u16),
-                area.y,
-                (area.width as usize - local_x).min(width) as u16,
-                area.height,
-            ),
-            buf,
-        );
+    Paragraph::new(visible).style(style).render(
+        Rect::new(
+            area.x.saturating_add(local_x as u16),
+            area.y,
+            (area.width as usize - local_x).min(width) as u16,
+            area.height,
+        ),
+        buf,
+    );
     local_x.saturating_add(width)
 }
 
@@ -2198,7 +2487,12 @@ fn table_body_area(content: Rect) -> Option<Rect> {
 
 fn table_scroll_pane_state(state: &TableViewState, flat_rows: &[FlatTableRow]) -> ScrollPaneState {
     let separator_count = state.columns.len().saturating_sub(1);
-    let total_cols = state.columns.iter().map(|c| c.width as usize).sum::<usize>() + separator_count;
+    let total_cols = state
+        .columns
+        .iter()
+        .map(|c| c.width as usize)
+        .sum::<usize>()
+        + separator_count;
     ScrollPaneState {
         offset: state.scroll,
         total_items: total_visual_rows(flat_rows),
@@ -2223,8 +2517,7 @@ fn table_scroll_pane_state(state: &TableViewState, flat_rows: &[FlatTableRow]) -
 }
 
 fn row_heights(rows: &[FlatTableRow]) -> Vec<usize> {
-    rows
-        .iter()
+    rows.iter()
         .map(|row| {
             row.cells
                 .iter()
@@ -2256,8 +2549,13 @@ fn visual_row_to_table_row(rows: &[FlatTableRow], visual_row: usize) -> Option<u
 
 fn cell_height(cell: Option<&TableCell>) -> usize {
     match cell {
-        Some(TableCell::Text(_)) | Some(TableCell::TextWithTooltip { .. }) | None => 1,
-        Some(TableCell::Component(component)) => component.borrow().size_hint().preferred.height.max(1) as usize,
+        Some(TableCell::Text(_))
+        | Some(TableCell::StyledText { .. })
+        | Some(TableCell::TextWithTooltip { .. })
+        | None => 1,
+        Some(TableCell::Component(component)) => {
+            component.borrow().size_hint().preferred.height.max(1) as usize
+        }
     }
 }
 
@@ -2351,39 +2649,37 @@ impl<Id: Clone + Eq + Hash + 'static> TableView<Id> {
             Style::default().fg(theme.fgbg_or_default(THEME_BORDER_FOCUS).fg),
         );
         if !self.border_type_override {
-            self.chrome.set_visual(
-                self.chrome
-                    .visual()
-                    .clone()
-                    .with_border_type(BorderType::from_theme_value(
+            self.chrome
+                .set_visual(self.chrome.visual().clone().with_border_type(
+                    BorderType::from_theme_value(
                         &theme.text_or_default(THEME_BORDER_TYPE, "rounded"),
-                    )),
-            );
+                    ),
+                ));
         }
         self.state.header_style = Style::default()
             .fg(theme.fgbg_or_default(THEME_PRIMARY).bg)
             .bg(normal.bg);
         self.visuals.set_text(
             VIS_CHECKBOX_CHECKED_GLYPH,
-            theme.resolve_text("system.checkbox.glyph.selected.glyph")
+            theme
+                .resolve_text("system.checkbox.glyph.selected.glyph")
                 .unwrap_or_else(|| "\u{2611}".to_string()),
         );
         self.visuals.set_text(
             VIS_CHECKBOX_UNCHECKED_GLYPH,
-            theme.resolve_text("system.checkbox.glyph.default.glyph")
+            theme
+                .resolve_text("system.checkbox.glyph.default.glyph")
                 .unwrap_or_else(|| "\u{2610}".to_string()),
         );
         self.visuals.set_style(
             VIS_CHECKBOX_GLYPH_STYLE,
             Style::default()
-                .fg(
-                    theme.resolve_color("system.checkbox.glyph.default.fg")
-                        .unwrap_or(Color::Gray),
-                )
-                .bg(
-                    theme.resolve_color("system.checkbox.glyph.default.bg")
-                        .unwrap_or(Color::Rgb(32, 32, 32)),
-                ),
+                .fg(theme
+                    .resolve_color("system.checkbox.glyph.default.fg")
+                    .unwrap_or(Color::Gray))
+                .bg(theme
+                    .resolve_color("system.checkbox.glyph.default.bg")
+                    .unwrap_or(Color::Rgb(32, 32, 32))),
         );
         self.visuals.set_style(
             VIS_TREE_TOGGLE_STYLE,
@@ -2402,7 +2698,6 @@ impl<Id: Clone + Eq + Hash + 'static> TableView<Id> {
         let hovered = theme.fgbg_or_default("system.table.highlighted");
         self.state.hovered_row_style = Style::default().fg(hovered.fg).bg(hovered.bg);
     }
-
 }
 
 fn fit_cell(s: &str, width: usize, right_aligned: bool) -> String {
@@ -2413,6 +2708,20 @@ fn fit_cell(s: &str, width: usize, right_aligned: bool) -> String {
     } else {
         format!("{clipped}{pad}")
     }
+}
+
+fn fit_cell_center(s: &str, width: usize) -> String {
+    let clipped = clip_to_width(s, width);
+    let used = screen_width(&clipped);
+    let total_pad = width.saturating_sub(used);
+    let left_pad = total_pad / 2;
+    let right_pad = total_pad - left_pad;
+    format!(
+        "{}{}{}",
+        " ".repeat(left_pad),
+        clipped,
+        " ".repeat(right_pad)
+    )
 }
 
 fn slice_display(s: &str, start: usize, width: usize) -> String {

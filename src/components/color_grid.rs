@@ -1,23 +1,23 @@
 use std::hash::Hash;
 
 use crossterm::event::KeyCode;
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use ratatui::Frame;
 
 use crate::components::border::{BorderStyle, BorderType, ControlChrome};
 use crate::components::scroll_pane::{
-    build_scroll_action, build_scroll_action_step, drag_scroll_to_offset, draw_scroll_pane, scroll_action_offset,
-    scroll_arrow_hit, scroll_corner_hit, scroll_track_hit, start_scroll_drag,
     ScrollActionKind, ScrollArrowHit, ScrollDragState, ScrollPaneState, ScrollThumbHit,
-    ScrollTrackHit,
+    ScrollTrackHit, build_scroll_action, build_scroll_action_step, drag_scroll_to_offset,
+    draw_scroll_pane, scroll_action_offset, scroll_arrow_hit, scroll_corner_hit, scroll_track_hit,
+    start_scroll_drag,
 };
 use crate::system::EventBus;
 use crate::traits::{
-    Component, ComponentContext, ComponentSize, EventResult, Focusable, GetValue, HandleEvent,
-    Identified, Render, SetValue, SizeConstraint, Themed, UiAction, UiRawEvent, ComponentValue,
+    Component, ComponentContext, ComponentSize, ComponentValue, EventResult, Focusable, GetValue,
+    HandleEvent, Identified, Render, SetValue, SizeConstraint, Themed, UiAction, UiRawEvent,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -78,8 +78,12 @@ impl<Id: Clone + Eq + Hash + 'static> ColorGrid<Id> {
     }
 
     pub fn with_no_border(mut self) -> Self {
-        self.chrome
-            .set_visual(self.chrome.visual().clone().with_border_type(BorderType::None));
+        self.chrome.set_visual(
+            self.chrome
+                .visual()
+                .clone()
+                .with_border_type(BorderType::None),
+        );
         self
     }
 
@@ -103,7 +107,10 @@ impl<Id: Clone + Eq + Hash + 'static> ColorGrid<Id> {
     }
 
     fn clamp_selection(&mut self) {
-        if self.selected_index.is_some_and(|index| index >= self.cells.len()) {
+        if self
+            .selected_index
+            .is_some_and(|index| index >= self.cells.len())
+        {
             self.selected_index = None;
         }
     }
@@ -158,15 +165,23 @@ impl<Id: Clone + Eq + Hash + 'static> ColorGrid<Id> {
     }
 
     fn cell_index_at(&self, area: Rect, column: u16, row: u16) -> Option<usize> {
-        let Some(area) = self.chrome.border().content_area(area, self.chrome.visual()) else {
+        let Some(area) = self
+            .chrome
+            .border()
+            .content_area(area, self.chrome.visual())
+        else {
             return None;
         };
         let pane = self
             .scroll_state()
             .with_window_size(area.height as usize, area.width as usize);
         let rects = crate::components::scroll_pane::compute_scrollbar_rects(area, &pane);
-        let content_w = area.width.saturating_sub(if rects.vertical.is_some() { 1 } else { 0 });
-        let content_h = area.height.saturating_sub(if rects.horizontal.is_some() { 1 } else { 0 });
+        let content_w = area
+            .width
+            .saturating_sub(if rects.vertical.is_some() { 1 } else { 0 });
+        let content_h = area
+            .height
+            .saturating_sub(if rects.horizontal.is_some() { 1 } else { 0 });
         if column < area.x || column >= area.x.saturating_add(content_w) {
             return None;
         }
@@ -222,7 +237,9 @@ where
                 }
                 KeyCode::Right => {
                     if let Some(selected) = self.selected_index {
-                        let next = selected.saturating_add(1).min(self.cells.len().saturating_sub(1));
+                        let next = selected
+                            .saturating_add(1)
+                            .min(self.cells.len().saturating_sub(1));
                         self.selected_index = Some(next);
                     } else if !self.cells.is_empty() {
                         self.selected_index = Some(0);
@@ -246,13 +263,23 @@ where
             },
             UiRawEvent::ScrollUp { .. } => {
                 let pane = self.scroll_state();
-                bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Up, 3));
+                bus.publish(build_scroll_action_step(
+                    &self.id,
+                    &pane,
+                    ScrollActionKind::Up,
+                    3,
+                ));
                 self.y_offset = self.y_offset.saturating_sub(3);
                 EventResult::Handled
             }
             UiRawEvent::ScrollDown { .. } => {
                 let pane = self.scroll_state();
-                bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Down, 3));
+                bus.publish(build_scroll_action_step(
+                    &self.id,
+                    &pane,
+                    ScrollActionKind::Down,
+                    3,
+                ));
                 self.y_offset = self.y_offset.saturating_add(3);
                 EventResult::Handled
             }
@@ -376,7 +403,9 @@ where
 
     fn handle_action(&mut self, action: &UiAction) {
         let id = self.id.clone().into();
-        if let Some((crate::traits::ScrollAxis::Vertical, value)) = scroll_action_offset(action, &id) {
+        if let Some((crate::traits::ScrollAxis::Vertical, value)) =
+            scroll_action_offset(action, &id)
+        {
             self.y_offset = value;
         }
     }
@@ -384,53 +413,66 @@ where
 
 impl<Id: Clone + Eq + Hash + 'static> Render for ColorGrid<Id> {
     fn render_with_context(&self, frame: &mut Frame<'_>, area: Rect, ctx: &ComponentContext) {
-        let Some(area) = self.chrome.border().content_area(area, self.chrome.visual()) else {
+        let Some(area) = self
+            .chrome
+            .border()
+            .content_area(area, self.chrome.visual())
+        else {
             return;
         };
         let pane = self.scroll_state().with_theme(&ctx.theme, self.focused);
-        draw_scroll_pane(frame, area, &pane, |frame, content_area, y_range, _x_range| {
-            let mut lines = Vec::new();
-            for row in y_range.0..y_range.1 {
-                let mut spans = Vec::new();
-                for column in 0..self.columns {
-                    let index = row * self.columns + column;
-                    if index >= self.cells.len() {
-                        break;
+        draw_scroll_pane(
+            frame,
+            area,
+            &pane,
+            |frame, content_area, y_range, _x_range| {
+                let mut lines = Vec::new();
+                for row in y_range.0..y_range.1 {
+                    let mut spans = Vec::new();
+                    for column in 0..self.columns {
+                        let index = row * self.columns + column;
+                        if index >= self.cells.len() {
+                            break;
+                        }
+                        let cell = &self.cells[index];
+                        let style = if self.selected_index == Some(index) {
+                            Style::default()
+                                .bg(cell.color)
+                                .fg(contrast_color(cell.color))
+                        } else if self.hovered_index == Some(index) {
+                            Style::default()
+                                .bg(cell.color)
+                                .fg(contrast_color(cell.color))
+                        } else {
+                            Style::default().bg(cell.color).fg(cell.color)
+                        };
+                        let symbol = if self.selected_index == Some(index) {
+                            "×"
+                        } else if self.hovered_index == Some(index) {
+                            "·"
+                        } else {
+                            " "
+                        };
+                        spans.push(Span::styled(symbol, style));
                     }
-                    let cell = &self.cells[index];
-                    let style = if self.selected_index == Some(index) {
-                        Style::default().bg(cell.color).fg(contrast_color(cell.color))
-                    } else if self.hovered_index == Some(index) {
-                        Style::default().bg(cell.color).fg(contrast_color(cell.color))
-                    } else {
-                        Style::default().bg(cell.color).fg(cell.color)
-                    };
-                    let symbol = if self.selected_index == Some(index) {
-                        "×"
-                    } else if self.hovered_index == Some(index) {
-                        "·"
-                    } else {
-                        " "
-                    };
-                    spans.push(Span::styled(symbol, style));
+                    lines.push(Line::from(spans));
                 }
-                lines.push(Line::from(spans));
-            }
-            frame.render_widget(Paragraph::new(lines), content_area);
-        });
+                frame.render_widget(Paragraph::new(lines), content_area);
+            },
+        );
     }
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Component for ColorGrid<Id> {
-fn size_hint(&self) -> crate::traits::SizeHint {
+    fn size_hint(&self) -> crate::traits::SizeHint {
         crate::traits::SizeHint::fixed({
-        self.size_constraint.apply_to(ComponentSize::new(
-            (self.columns * self.cell_width()) as u16,
-            self.rows().min(u16::MAX as usize) as u16,
-        ))
-    
+            self.size_constraint.apply_to(ComponentSize::new(
+                (self.columns * self.cell_width()) as u16,
+                self.rows().min(u16::MAX as usize) as u16,
+            ))
         })
-    }}
+    }
+}
 
 impl<Id: Clone + Eq + Hash + 'static> GetValue for ColorGrid<Id> {
     fn value(&self) -> ComponentValue {
@@ -461,10 +503,21 @@ fn contrast_color(color: Color) -> Color {
         Color::Indexed(index) if index < 16 || (232..=255).contains(&index) => Color::White,
         Color::Rgb(r, g, b) => {
             let luma = (r as u32 * 299 + g as u32 * 587 + b as u32 * 114) / 1000;
-            if luma < 128 { Color::White } else { Color::Black }
+            if luma < 128 {
+                Color::White
+            } else {
+                Color::Black
+            }
         }
-        Color::Reset | Color::Black | Color::DarkGray | Color::Blue | Color::Red | Color::Green
-        | Color::Yellow | Color::Magenta | Color::Cyan => Color::White,
+        Color::Reset
+        | Color::Black
+        | Color::DarkGray
+        | Color::Blue
+        | Color::Red
+        | Color::Green
+        | Color::Yellow
+        | Color::Magenta
+        | Color::Cyan => Color::White,
         _ => Color::Black,
     }
 }
@@ -517,4 +570,3 @@ fn hsv_to_rgb(hue: f32, saturation: f32, value: f32) -> (u8, u8, u8) {
         ((b1 + m) * 255.0).round().clamp(0.0, 255.0) as u8,
     )
 }
-

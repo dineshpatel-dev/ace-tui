@@ -1,8 +1,8 @@
 use std::cell::Cell;
 use std::hash::Hash;
 
-use ratatui::layout::Rect;
 use ratatui::Frame;
+use ratatui::layout::Rect;
 
 use crate::system::EventBus;
 use crate::themes::Theme;

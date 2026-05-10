@@ -2,17 +2,17 @@ use std::cell::RefCell;
 use std::hash::Hash;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::Frame;
 
 use crate::components::border::BorderType;
 use crate::components::pane::Pane;
 use crate::system::EventBus;
 use crate::themes::{
-    Theme, ThemeValue, THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_RESIZE, THEME_BORDER_TYPE,
-    THEME_SPLIT_BAR, THEME_SPLIT_BAR_HOVER, THEME_SPLIT_MANAGED,
+    THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_RESIZE, THEME_BORDER_TYPE, THEME_SPLIT_BAR,
+    THEME_SPLIT_BAR_HOVER, THEME_SPLIT_MANAGED, Theme, ThemeValue,
 };
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent, Identified,
@@ -202,8 +202,11 @@ impl<Id: Clone + Eq + Hash + 'static> SplitPane<Id> {
     }
 
     pub fn set_active_child(&mut self, index: Option<usize>) {
-        self.active_child = index
-            .filter(|&idx| self.children.get(idx).is_some_and(|child| child.widget.can_focus()));
+        self.active_child = index.filter(|&idx| {
+            self.children
+                .get(idx)
+                .is_some_and(|child| child.widget.can_focus())
+        });
         self.sync_child_focus();
     }
 
@@ -460,7 +463,7 @@ impl<Id: Clone + Eq + Hash + 'static> SplitPane<Id> {
             let style = Style::default().fg(colors.fg).bg(colors.bg);
             let symbol = match self.direction {
                 SplitDirection::Horizontal => "\u{2502}", // │
-                SplitDirection::Vertical   => "\u{2500}", // ─
+                SplitDirection::Vertical => "\u{2500}",   // ─
             };
             match self.direction {
                 SplitDirection::Horizontal => {
@@ -510,7 +513,14 @@ impl<Id: Clone + Eq + Hash + 'static> SplitPane<Id> {
             } else {
                 Style::default().fg(normal.fg).bg(normal.bg)
             };
-            self.render_divider(buf, divider, border_type, style, &descendant_cells, &mut rendered_cells);
+            self.render_divider(
+                buf,
+                divider,
+                border_type,
+                style,
+                &descendant_cells,
+                &mut rendered_cells,
+            );
         }
         *self.rendered_split_cells.borrow_mut() = rendered_cells;
         let _ = area;
@@ -570,8 +580,16 @@ impl<Id: Clone + Eq + Hash + 'static> SplitPane<Id> {
                         y: divider.y,
                         left: offset > 0,
                         right: offset + 1 < divider.width,
-                        up: rendered_cell_has_vertical(descendant_cells, x, divider.y.saturating_sub(1)),
-                        down: rendered_cell_has_vertical(descendant_cells, x, divider.y.saturating_add(1)),
+                        up: rendered_cell_has_vertical(
+                            descendant_cells,
+                            x,
+                            divider.y.saturating_sub(1),
+                        ),
+                        down: rendered_cell_has_vertical(
+                            descendant_cells,
+                            x,
+                            divider.y.saturating_add(1),
+                        ),
                     };
                     let symbol = if offset == 0 {
                         border_type.horizontal_left_join_symbol()
@@ -628,7 +646,9 @@ impl<Id: Clone + Eq + Hash + 'static> SplitPane<Id> {
             if !point_in_rect(column, row, child_area) {
                 continue;
             }
-            return self.children[index].widget.handle_event(child_area, event, bus);
+            return self.children[index]
+                .widget
+                .handle_event(child_area, event, bus);
         }
         EventResult::Bubble
     }
@@ -691,27 +711,38 @@ impl<Id: Clone + Eq + Hash + 'static> SplitPane<Id> {
         if self.focused {
             self.active_child = self
                 .active_child
-                .filter(|&index| self.children.get(index).is_some_and(|child| child.widget.can_focus()))
+                .filter(|&index| {
+                    self.children
+                        .get(index)
+                        .is_some_and(|child| child.widget.can_focus())
+                })
                 .or_else(|| self.first_focusable_child_index());
-        } else if self
-            .active_child
-            .is_some_and(|index| !self.children.get(index).is_some_and(|child| child.widget.can_focus()))
-        {
+        } else if self.active_child.is_some_and(|index| {
+            !self
+                .children
+                .get(index)
+                .is_some_and(|child| child.widget.can_focus())
+        }) {
             self.active_child = None;
         }
 
         for (index, child) in self.children.iter_mut().enumerate() {
-            child.widget
+            child
+                .widget
                 .set_focused(self.focused && self.active_child == Some(index));
         }
     }
 
     fn first_focusable_child_index(&self) -> Option<usize> {
-        self.children.iter().position(|child| child.widget.can_focus())
+        self.children
+            .iter()
+            .position(|child| child.widget.can_focus())
     }
 
     fn last_focusable_child_index(&self) -> Option<usize> {
-        self.children.iter().rposition(|child| child.widget.can_focus())
+        self.children
+            .iter()
+            .rposition(|child| child.widget.can_focus())
     }
 
     fn next_focusable_child_index(&self, current: usize) -> Option<usize> {
@@ -886,7 +917,9 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> HandleEvent for 
                     && !point_in_rect(column, row, active_area)
                 {
                     let child_result =
-                        self.children[active_child].widget.handle_event(active_area, event, bus);
+                        self.children[active_child]
+                            .widget
+                            .handle_event(active_area, event, bus);
                     if child_result != EventResult::Bubble {
                         return child_result;
                     }
@@ -900,7 +933,9 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> HandleEvent for 
                         self.active_child = Some(index);
                         self.sync_child_focus();
                     }
-                    return self.children[index].widget.handle_event(child_area, event, bus);
+                    return self.children[index]
+                        .widget
+                        .handle_event(child_area, event, bus);
                 }
 
                 EventResult::Bubble
@@ -1012,25 +1047,31 @@ impl<Id: Clone + Eq + Hash + 'static> Component for SplitPane<Id> {
             }
         };
 
-        let (sum_pref, sum_min, max_cross_pref, max_cross_min) = self.children.iter().fold(
-            (0u16, 0u16, 1u16, 1u16),
-            |(sp, sm, cp, cm), child| {
-                let h = child.widget.size_hint();
-                let (ap, am) = size_along(h.clone());
-                let (xp, xm) = size_cross(h);
-                (
-                    sp.saturating_add(ap),
-                    sm.saturating_add(am),
-                    cp.max(xp),
-                    cm.max(xm),
-                )
-            },
-        );
+        let (sum_pref, sum_min, max_cross_pref, max_cross_min) =
+            self.children
+                .iter()
+                .fold((0u16, 0u16, 1u16, 1u16), |(sp, sm, cp, cm), child| {
+                    let h = child.widget.size_hint();
+                    let (ap, am) = size_along(h.clone());
+                    let (xp, xm) = size_cross(h);
+                    (
+                        sp.saturating_add(ap),
+                        sm.saturating_add(am),
+                        cp.max(xp),
+                        cm.max(xm),
+                    )
+                });
 
         let (pref_primary, min_primary) = if self.show_split_bar {
-            (sum_pref.saturating_add(gap_count), sum_min.saturating_add(gap_count))
+            (
+                sum_pref.saturating_add(gap_count),
+                sum_min.saturating_add(gap_count),
+            )
         } else {
-            (sum_pref.saturating_sub(gap_count), sum_min.saturating_sub(gap_count))
+            (
+                sum_pref.saturating_sub(gap_count),
+                sum_min.saturating_sub(gap_count),
+            )
         };
 
         let (preferred, min) = match self.direction {
@@ -1063,13 +1104,15 @@ fn set_divider_cell(buf: &mut Buffer, x: u16, y: u16, symbol: &str, style: Style
 }
 
 fn rendered_cell_has_horizontal(cells: &[RenderedSplitCell], x: u16, y: u16) -> bool {
-    cells.iter()
+    cells
+        .iter()
         .find(|cell| cell.x == x && cell.y == y)
         .is_some_and(|cell| cell.has_horizontal())
 }
 
 fn rendered_cell_has_vertical(cells: &[RenderedSplitCell], x: u16, y: u16) -> bool {
-    cells.iter()
+    cells
+        .iter()
         .find(|cell| cell.x == x && cell.y == y)
         .is_some_and(|cell| cell.has_vertical())
 }
@@ -1093,9 +1136,10 @@ fn select_border_symbol(
         (true, false, false, true) => border_type.top_right_corner_symbol(),
         (false, true, true, false) => border_type.bottom_left_corner_symbol(),
         (true, false, true, false) => border_type.bottom_right_symbol(),
-        (false, true, false, false) | (true, false, false, false) => border_type.horizontal_symbol(),
+        (false, true, false, false) | (true, false, false, false) => {
+            border_type.horizontal_symbol()
+        }
         (false, false, true, false) | (false, false, false, true) => border_type.vertical_symbol(),
         (false, false, false, false) => border_type.horizontal_symbol(),
     }
 }
-

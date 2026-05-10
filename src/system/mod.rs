@@ -20,4 +20,6 @@ pub use self::logger::{
 };
 pub use self::repl_host::{ReplHost, ReplOutput};
 pub use self::toast::{ToastCorner, ToastManager};
-pub use self::tooltip::{render_tooltip, TooltipBehavior, TooltipConfig, TooltipManager, TooltipTarget};
+pub use self::tooltip::{
+    TooltipBehavior, TooltipConfig, TooltipManager, TooltipTarget, render_tooltip,
+};

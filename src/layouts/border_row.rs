@@ -2,8 +2,8 @@ use std::hash::Hash;
 
 use ratatui::layout::Rect;
 
-use crate::traits::{ComponentSize, SizeHint};
 use crate::traits::WidgetNode;
+use crate::traits::{ComponentSize, SizeHint};
 
 use super::{Layout, LayoutItem};
 
@@ -37,11 +37,7 @@ impl<Id: Clone + Eq + Hash + 'static> BorderRowLayout<Id> {
         self
     }
 
-    pub fn add_boxed(
-        mut self,
-        region: BorderRowRegion,
-        child: Box<dyn WidgetNode<Id>>,
-    ) -> Self {
+    pub fn add_boxed(mut self, region: BorderRowRegion, child: Box<dyn WidgetNode<Id>>) -> Self {
         self.set_region(child.widget_id().clone(), region);
         self.pending_children.push(child);
         self
@@ -74,7 +70,10 @@ impl<Id: Clone + Eq + Hash + 'static> Layout<Id> for BorderRowLayout<Id> {
     }
 
     fn replace_child(&mut self, old_id: &Id, new_id: &Id) {
-        if let Some((placed, _)) = self.placements.iter_mut().find(|(placed, _)| placed == old_id)
+        if let Some((placed, _)) = self
+            .placements
+            .iter_mut()
+            .find(|(placed, _)| placed == old_id)
         {
             *placed = new_id.clone();
         } else {
@@ -113,7 +112,10 @@ impl<Id: Clone + Eq + Hash + 'static> Layout<Id> for BorderRowLayout<Id> {
             x = x.saturating_add(width).saturating_add(self.gap);
         }
 
-        let mut x = area.x.saturating_add(area.width).saturating_sub(right_width);
+        let mut x = area
+            .x
+            .saturating_add(area.width)
+            .saturating_sub(right_width);
         for child in right {
             let width = child.size_hint.preferred.width.min(area.width);
             areas.push((child.id.clone(), Rect::new(x, area.y, width, area.height)));
@@ -142,20 +144,35 @@ impl<Id: Clone + Eq + Hash + 'static> Layout<Id> for BorderRowLayout<Id> {
     }
 
     fn content_size_hint(&self, children: &[LayoutItem<Id>]) -> SizeHint {
-        let all_have_max = !children.is_empty() && children.iter().all(|c| c.size_hint.max.is_some());
+        let all_have_max =
+            !children.is_empty() && children.iter().all(|c| c.size_hint.max.is_some());
         SizeHint::new(
             ComponentSize::new(
                 group_width_from(children, self.gap, |h| h.min.width),
-                children.iter().map(|c| c.size_hint.min.height).max().unwrap_or(0),
+                children
+                    .iter()
+                    .map(|c| c.size_hint.min.height)
+                    .max()
+                    .unwrap_or(0),
             ),
             ComponentSize::new(
                 group_width(children, self.gap),
-                children.iter().map(|c| c.size_hint.preferred.height).max().unwrap_or(0),
+                children
+                    .iter()
+                    .map(|c| c.size_hint.preferred.height)
+                    .max()
+                    .unwrap_or(0),
             ),
-            all_have_max.then(|| ComponentSize::new(
-                group_width_from(children, self.gap, |h| h.max.unwrap().width),
-                children.iter().map(|c| c.size_hint.max.unwrap().height).max().unwrap_or(0),
-            )),
+            all_have_max.then(|| {
+                ComponentSize::new(
+                    group_width_from(children, self.gap, |h| h.max.unwrap().width),
+                    children
+                        .iter()
+                        .map(|c| c.size_hint.max.unwrap().height)
+                        .max()
+                        .unwrap_or(0),
+                )
+            }),
         )
     }
 
@@ -172,7 +189,10 @@ impl<Id: Clone + Eq + Hash + 'static> Layout<Id> for BorderRowLayout<Id> {
     }
 }
 
-fn group_width<Id: Clone + Eq + Hash>(children: &[impl std::borrow::Borrow<LayoutItem<Id>>], gap: u16) -> u16 {
+fn group_width<Id: Clone + Eq + Hash>(
+    children: &[impl std::borrow::Borrow<LayoutItem<Id>>],
+    gap: u16,
+) -> u16 {
     group_width_from(children, gap, |h| h.preferred.width)
 }
 

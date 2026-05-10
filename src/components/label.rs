@@ -1,24 +1,26 @@
 use std::hash::Hash;
 use std::time::{Duration, Instant};
 
+use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Alignment;
 use ratatui::style::Style;
 use ratatui::widgets::Wrap;
 use ratatui::widgets::{Paragraph, Widget};
-use ratatui::Frame;
 
-use crate::components::border::{BorderPreset, BorderPropagation, BorderStyle, BorderType, ControlChrome};
-use crate::text::screen_width;
-use crate::components::padding::{inset_rect, Padding};
+use crate::components::border::{
+    BorderPreset, BorderPropagation, BorderStyle, BorderType, ControlChrome,
+};
+use crate::components::padding::{Padding, inset_rect};
 use crate::prelude::BorderPropagation::Local;
 use crate::system::{Id as CoreId, TooltipBehavior, TooltipTarget};
-use crate::themes::{Theme, THEME_BORDER, THEME_BORDER_FOCUS, THEME_NORMAL};
+use crate::text::screen_width;
+use crate::themes::{THEME_BORDER, THEME_BORDER_FOCUS, THEME_NORMAL, Theme};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentValue, EventResult, Focusable, GetValue,
-    HandleEvent, Identified, Render, RenderBuffer, SetValue, SizeConstraint, ThemeBinding, ThemeOverrideSet,
-    Themed, UiAction, UiActionPayload, UiComponentEvent, UiComponentType, UiRawEvent,
-    paint_horizontal_gradient_background,
+    HandleEvent, Identified, Render, RenderBuffer, SetValue, SizeConstraint, ThemeBinding,
+    ThemeOverrideSet, Themed, UiAction, UiActionPayload, UiComponentEvent, UiComponentType,
+    UiRawEvent, paint_horizontal_gradient_background,
 };
 
 #[derive(Clone, Debug)]
@@ -168,7 +170,12 @@ impl<Id: Clone + Eq + Hash + 'static> Label<Id> {
         self
     }
 
-    pub fn tooltip_at(&self, area: ratatui::layout::Rect, column: u16, row: u16) -> Option<TooltipTarget<Id>> {
+    pub fn tooltip_at(
+        &self,
+        area: ratatui::layout::Rect,
+        column: u16,
+        row: u16,
+    ) -> Option<TooltipTarget<Id>> {
         self.tooltip.target_at(self.id.clone(), area, column, row)
     }
 }
@@ -393,9 +400,13 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for Label<Id> {
         let resolved_theme = resolved.theme_binding.resolve(&ctx.theme);
         resolved.apply_theme_to_self(resolved_theme.clone());
         let border = if resolved.focused {
-            resolved.chrome.resolved_visual(&resolved_theme, true, false)
+            resolved
+                .chrome
+                .resolved_visual(&resolved_theme, true, false)
         } else {
-            resolved.chrome.resolved_visual(&resolved_theme, resolved.focused, false)
+            resolved
+                .chrome
+                .resolved_visual(&resolved_theme, resolved.focused, false)
         }
         .with_title(resolved.chrome.border().title_text().unwrap_or(""));
         let gradient = if !border.has_border() {
@@ -412,43 +423,38 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for Label<Id> {
                 buf,
                 area,
                 gradient,
-                resolved.state.text_style.bg.unwrap_or(resolved_theme.fgbg_or_default(THEME_NORMAL).bg),
+                resolved
+                    .state
+                    .text_style
+                    .bg
+                    .unwrap_or(resolved_theme.fgbg_or_default(THEME_NORMAL).bg),
             );
         }
     }
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Component for Label<Id> {
-fn size_hint(&self) -> crate::traits::SizeHint {
+    fn size_hint(&self) -> crate::traits::SizeHint {
         crate::traits::SizeHint::fixed({
-        let text_lines = if self.state.wrap {
-            2u16
-        } else {
-            1u16
-        };
-        let text_width = screen_width(&self.state.text).min(u16::MAX as usize) as u16;
-        let title_width = screen_width(
-            self.chrome
-                .border()
-                .title_text()
-                .unwrap_or(""),
-        )
-        .min(u16::MAX as usize) as u16;
-        let mut width = text_width.max(title_width);
-        let mut height = text_lines;
+            let text_lines = if self.state.wrap { 2u16 } else { 1u16 };
+            let text_width = screen_width(&self.state.text).min(u16::MAX as usize) as u16;
+            let title_width = screen_width(self.chrome.border().title_text().unwrap_or(""))
+                .min(u16::MAX as usize) as u16;
+            let mut width = text_width.max(title_width);
+            let mut height = text_lines;
 
-        width = width
-            .saturating_add(self.state.padding.width_overhead())
-            .saturating_add(self.chrome.visual().width_overhead());
-        height = height
-            .saturating_add(self.state.padding.height_overhead())
-            .saturating_add(self.chrome.visual().height_overhead());
+            width = width
+                .saturating_add(self.state.padding.width_overhead())
+                .saturating_add(self.chrome.visual().width_overhead());
+            height = height
+                .saturating_add(self.state.padding.height_overhead())
+                .saturating_add(self.chrome.visual().height_overhead());
 
-        self.size_constraint
-            .apply_to(ComponentSize::new(width.max(1), height.max(1)))
-    
+            self.size_constraint
+                .apply_to(ComponentSize::new(width.max(1), height.max(1)))
         })
-    }}
+    }
+}
 
 impl<Id: Clone + Eq + Hash + 'static> SetValue for Label<Id> {
     fn set_value(&mut self, value: ComponentValue) -> bool {
@@ -487,7 +493,4 @@ impl<Id: Clone + Eq + Hash + 'static> Label<Id> {
     }
 }
 
-
 use crate::system::EventBus;
-
-

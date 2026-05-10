@@ -2,22 +2,19 @@ use std::hash::Hash;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
-use ratatui::Frame;
 
 use crate::components::border::{BorderPropagation, BorderStyle, BorderType, ControlChrome};
-use crate::components::padding::{inset_rect, Padding};
-use crate::system::{
-    EventBus, Id as CoreId, TooltipBehavior, TooltipTarget,
-};
+use crate::components::padding::{Padding, inset_rect};
+use crate::system::{EventBus, Id as CoreId, TooltipBehavior, TooltipTarget};
 use crate::text::{screen_width, write_styled_line};
 use crate::themes::{
-    Theme, THEME_BORDER, THEME_BORDER_FOCUS,
-    THEME_FOCUS_MODIFIERS, THEME_BORDER_TYPE,
+    THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_TYPE, THEME_FOCUS_MODIFIERS, Theme,
 };
 use crate::traits::{
     Click, Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent,
@@ -433,7 +430,11 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for Button<Id> 
             }
             UiRawEvent::MouseDown { column, row } => {
                 let outer = inset_rect(area, self.state.padding.margin);
-                let Some(content_area) = self.chrome.border().content_area(outer, self.chrome.visual()) else {
+                let Some(content_area) = self
+                    .chrome
+                    .border()
+                    .content_area(outer, self.chrome.visual())
+                else {
                     return EventResult::Bubble;
                 };
                 if point_in_rect(column, row, content_area) {
@@ -465,7 +466,11 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for Button<Id> 
             }
             UiRawEvent::MouseDownRight { column, row } => {
                 let outer = inset_rect(area, self.state.padding.margin);
-                let Some(content_area) = self.chrome.border().content_area(outer, self.chrome.visual()) else {
+                let Some(content_area) = self
+                    .chrome
+                    .border()
+                    .content_area(outer, self.chrome.visual())
+                else {
                     return EventResult::Bubble;
                 };
                 if point_in_rect(column, row, content_area) {
@@ -482,6 +487,7 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for Button<Id> 
             }
             UiRawEvent::MouseMove { column, row } => {
                 let next_hovered = point_in_rect(column, row, area);
+                let changed = next_hovered != self.hovered;
                 if !self.hovered && next_hovered {
                     bus.publish(UiAction::ComponentEvent {
                         component: UiComponentType::Button,
@@ -491,10 +497,11 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for Button<Id> 
                     });
                 }
                 self.hovered = next_hovered;
-                if self.hovered {
-                    EventResult::Handled
-                } else {
-                    EventResult::Bubble
+                match (next_hovered, changed) {
+                    (true, true) => EventResult::Handled,       // entered hover
+                    (true, false) => EventResult::HandledClean, // still hovered, no change
+                    (false, true) => EventResult::Dirty,        // left hover, visual change
+                    (false, false) => EventResult::Bubble,      // still not hovered
                 }
             }
             _ => EventResult::Bubble,
@@ -593,7 +600,9 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for Button<Id> {
         );
         let content_row_area = Rect::new(
             content_area.x,
-            content_area.y.saturating_add(content_area.height.saturating_sub(1) / 2),
+            content_area
+                .y
+                .saturating_add(content_area.height.saturating_sub(1) / 2),
             content_area.width,
             1,
         );
@@ -641,7 +650,7 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for Button<Id> {
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Component for Button<Id> {
-fn size_hint(&self) -> crate::traits::SizeHint {
+    fn size_hint(&self) -> crate::traits::SizeHint {
         let theme = self.theme_binding.resolve(&Theme::default());
         let border = self
             .chrome
@@ -654,20 +663,20 @@ fn size_hint(&self) -> crate::traits::SizeHint {
             theme.padding_or_default("system.button.default.padding")
         };
         let size = {
-        let content_width = screen_width(&self.state.text).min(u16::MAX as usize) as u16;
-        let width = content_width
-            .saturating_add(padding.width_overhead())
-            .saturating_add(border.width_overhead());
-        let height = 1u16
-            .saturating_add(padding.height_overhead())
-            .saturating_add(border.height_overhead());
+            let content_width = screen_width(&self.state.text).min(u16::MAX as usize) as u16;
+            let width = content_width
+                .saturating_add(padding.width_overhead())
+                .saturating_add(border.width_overhead());
+            let height = 1u16
+                .saturating_add(padding.height_overhead())
+                .saturating_add(border.height_overhead());
 
-        self.size_constraint
-            .apply_to(ComponentSize::new(width.max(1), height.max(1)))
-    
+            self.size_constraint
+                .apply_to(ComponentSize::new(width.max(1), height.max(1)))
         };
         crate::traits::SizeHint::fixed(size)
-    }}
+    }
+}
 
 impl<Id: Clone + Eq + Hash + 'static> Button<Id> {
     fn apply_theme_to_self(&mut self, theme: &Theme) {
@@ -687,9 +696,7 @@ impl<Id: Clone + Eq + Hash + 'static> Button<Id> {
         if self.preset.is_none() {
             if !self.style_overrides.text_style {
                 let value = theme.fgbg_or_default("system.button.default");
-                self.state.text_style = Style::default()
-                    .fg(value.fg)
-                    .bg(value.bg);
+                self.state.text_style = Style::default().fg(value.fg).bg(value.bg);
             }
             if !self.style_overrides.background_style {
                 self.state.background_style =
@@ -697,9 +704,7 @@ impl<Id: Clone + Eq + Hash + 'static> Button<Id> {
             }
             if !self.style_overrides.disabled_text_style {
                 let value = theme.fgbg_or_default("system.button.disabled");
-                self.state.disabled_text_style = Style::default()
-                    .fg(value.fg)
-                    .bg(value.bg);
+                self.state.disabled_text_style = Style::default().fg(value.fg).bg(value.bg);
             }
             if !self.style_overrides.disabled_background_style {
                 self.state.disabled_background_style =
@@ -758,12 +763,16 @@ fn focus_key_for_preset(preset: ButtonPreset) -> &'static str {
 }
 
 fn focus_fill_style(style: Style, theme: &Theme, preset: Option<ButtonPreset>) -> Style {
-    let value = theme.fgbg_or_default(focus_key_for_preset(preset.unwrap_or(ButtonPreset::Default)));
+    let value = theme.fgbg_or_default(focus_key_for_preset(
+        preset.unwrap_or(ButtonPreset::Default),
+    ));
     style.bg(value.bg)
 }
 
 fn focus_text_style(style: Style, theme: &Theme, preset: Option<ButtonPreset>) -> Style {
-    let value = theme.fgbg_or_default(focus_key_for_preset(preset.unwrap_or(ButtonPreset::Default)));
+    let value = theme.fgbg_or_default(focus_key_for_preset(
+        preset.unwrap_or(ButtonPreset::Default),
+    ));
     style.fg(value.fg).bg(value.bg)
 }
 

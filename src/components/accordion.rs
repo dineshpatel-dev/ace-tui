@@ -1,18 +1,18 @@
 use std::hash::Hash;
 
 use crossterm::event::{KeyCode, KeyEvent};
+use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::widgets::Widget as _;
-use ratatui::Frame;
 
 use crate::components::border::{BorderStyle, BorderType, ControlChrome};
 use crate::system::Id as CoreId;
 use crate::text::screen_width;
-use crate::themes::{Theme, ThemeScope, ThemeValue, THEME_NORMAL};
+use crate::themes::{THEME_NORMAL, Theme, ThemeScope, ThemeValue};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent, Identified,
     Render, SizeConstraint, SizeHint, ThemeBinding, Themed, UiAction, UiRawEvent, WidgetNode,
@@ -59,7 +59,7 @@ impl<Id: Clone + Eq + Hash + 'static> Accordion<Id> {
             title_alignment: AccordionTitleAlignment::Left,
             icon_position: AccordionIconPosition::Right,
             chrome: ControlChrome::from_style(BorderStyle::new())
-            .with_theme_prefix("system.accordion.border"),
+                .with_theme_prefix("system.accordion.border"),
             size_constraint: SizeConstraint::default(),
             focused: false,
             hovered_title: false,
@@ -100,8 +100,12 @@ impl<Id: Clone + Eq + Hash + 'static> Accordion<Id> {
     }
 
     pub fn with_no_border(mut self) -> Self {
-        self.chrome
-            .set_visual(self.chrome.visual().clone().with_border_type(BorderType::None));
+        self.chrome.set_visual(
+            self.chrome
+                .visual()
+                .clone()
+                .with_border_type(BorderType::None),
+        );
         self
     }
 
@@ -176,7 +180,8 @@ impl<Id: Clone + Eq + Hash + 'static> Accordion<Id> {
                 AccordionIconPosition::Left => "\u{25B8}",
                 AccordionIconPosition::Right => "\u{25C2}",
             };
-            self.theme_scope.text_or(theme, "icon.closed.glyph", fallback)
+            self.theme_scope
+                .text_or(theme, "icon.closed.glyph", fallback)
         }
     }
 
@@ -190,8 +195,12 @@ impl<Id: Clone + Eq + Hash + 'static> Accordion<Id> {
         };
         let normal = theme.fgbg_or_default(THEME_NORMAL);
         Style::default()
-            .fg(self.theme_scope.color_or(theme, &format!("{state}.fg"), normal.fg))
-            .bg(self.theme_scope.color_or(theme, &format!("{state}.bg"), normal.bg))
+            .fg(self
+                .theme_scope
+                .color_or(theme, &format!("{state}.fg"), normal.fg))
+            .bg(self
+                .theme_scope
+                .color_or(theme, &format!("{state}.bg"), normal.bg))
     }
 
     fn icon_style(&self, theme: &Theme, fallback: Style) -> Style {
@@ -203,8 +212,16 @@ impl<Id: Clone + Eq + Hash + 'static> Accordion<Id> {
             "default"
         };
         fallback
-            .fg(self.theme_scope.color_or(theme, &format!("icon.{state}.fg"), fallback.fg.unwrap_or(Color::White)))
-            .bg(self.theme_scope.color_or(theme, &format!("icon.{state}.bg"), fallback.bg.unwrap_or(Color::Black)))
+            .fg(self.theme_scope.color_or(
+                theme,
+                &format!("icon.{state}.fg"),
+                fallback.fg.unwrap_or(Color::White),
+            ))
+            .bg(self.theme_scope.color_or(
+                theme,
+                &format!("icon.{state}.bg"),
+                fallback.bg.unwrap_or(Color::Black),
+            ))
     }
 
     fn draw_title_row(&self, buf: &mut Buffer, area: Rect, theme: &Theme) {
@@ -231,10 +248,9 @@ impl<Id: Clone + Eq + Hash + 'static> Accordion<Id> {
                 cell.set_symbol(left_symbol);
                 cell.set_style(edge_style);
             }
-            if let Some(cell) = buf.cell_mut((
-                area.x.saturating_add(area.width.saturating_sub(1)),
-                area.y,
-            )) {
+            if let Some(cell) =
+                buf.cell_mut((area.x.saturating_add(area.width.saturating_sub(1)), area.y))
+            {
                 cell.set_symbol(right_symbol);
                 cell.set_style(edge_style);
             }
@@ -276,7 +292,11 @@ impl<Id: Clone + Eq + Hash + 'static> Accordion<Id> {
 
         let icon = self.icon_glyph(theme);
         let icon_width = screen_width(&icon).min(u16::MAX as usize) as u16;
-        let gap = if self.show_icon && !icon.is_empty() { 1 } else { 0 };
+        let gap = if self.show_icon && !icon.is_empty() {
+            1
+        } else {
+            0
+        };
 
         let mut text_area = padded;
         let mut icon_x = padded.x;
@@ -285,11 +305,17 @@ impl<Id: Clone + Eq + Hash + 'static> Accordion<Id> {
                 AccordionIconPosition::Left => {
                     icon_x = padded.x;
                     text_area.x = text_area.x.saturating_add(icon_width.saturating_add(gap));
-                    text_area.width = text_area.width.saturating_sub(icon_width.saturating_add(gap));
+                    text_area.width = text_area
+                        .width
+                        .saturating_sub(icon_width.saturating_add(gap));
                 }
                 AccordionIconPosition::Right => {
-                    icon_x = padded.x.saturating_add(padded.width.saturating_sub(icon_width));
-                    text_area.width = text_area.width.saturating_sub(icon_width.saturating_add(gap));
+                    icon_x = padded
+                        .x
+                        .saturating_add(padded.width.saturating_sub(icon_width));
+                    text_area.width = text_area
+                        .width
+                        .saturating_sub(icon_width.saturating_add(gap));
                 }
             }
         }
@@ -322,7 +348,10 @@ impl<Id: Clone + Eq + Hash + 'static> Accordion<Id> {
         }
         let normal = theme.fgbg_or_default(THEME_NORMAL);
         let title_bg = self.title_style(theme).bg.unwrap_or(normal.bg);
-        let style = border.style().fg(title_bg).bg(border.style().bg.unwrap_or(normal.bg));
+        let style = border
+            .style()
+            .fg(title_bg)
+            .bg(border.style().bg.unwrap_or(normal.bg));
         let kind = BorderType::Rounded;
         let left = outer.x;
         let right = outer.x.saturating_add(outer.width.saturating_sub(1));
@@ -454,11 +483,7 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for Accordion<I
         }
     }
 
-    fn handle_hotkey(
-        &mut self,
-        key: KeyEvent,
-        bus: &mut crate::system::EventBus,
-    ) -> EventResult {
+    fn handle_hotkey(&mut self, key: KeyEvent, bus: &mut crate::system::EventBus) -> EventResult {
         if let Some(content) = self.content.as_mut() {
             let result = content.handle_hotkey(key, bus);
             if result.is_consumed() {
@@ -534,7 +559,9 @@ impl<Id: Clone + Eq + Hash + 'static> Component for Accordion<Id> {
         let title_width = screen_width(&self.title).min(u16::MAX as usize) as u16;
         let mut width = title_width.saturating_add(icon_width).max(4);
         let mut height: u16 = 1;
-        if self.open && let Some(content) = self.content.as_ref() {
+        if self.open
+            && let Some(content) = self.content.as_ref()
+        {
             let child = content.size_hint().preferred;
             width = width.max(child.width.saturating_add(2));
             height = height.saturating_add(child.height.saturating_add(1));

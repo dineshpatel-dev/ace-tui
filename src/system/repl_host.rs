@@ -11,7 +11,10 @@ pub enum ReplOutput {
     /// One or more plain text lines to append.
     Lines(Vec<String>),
     /// A widget (e.g. a `TableView`) to display with a fixed logical row height.
-    Widget { widget: Box<dyn WidgetNode<Id>>, height: u16 },
+    Widget {
+        widget: Box<dyn WidgetNode<Id>>,
+        height: u16,
+    },
 }
 
 /// Hosts an interactive REPL in the alternate screen.

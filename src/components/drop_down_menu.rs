@@ -2,23 +2,23 @@ use std::hash::Hash;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent};
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use ratatui::Frame;
 
 use crate::components::border::{
     BorderPropagation, BorderStyle, BorderType, ComponentBorder, ControlChrome,
 };
-use crate::components::padding::{inset_rect, Padding};
+use crate::components::padding::{Padding, inset_rect};
 use crate::components::popup_list::{
-    draw_popup_list, measure_popup_list, point_inside_popup, popup_index_from_point,
-    PopupListRenderInfo, PopupListStyle,
+    PopupListRenderInfo, PopupListStyle, draw_popup_list, measure_popup_list, point_inside_popup,
+    popup_index_from_point,
 };
 use crate::system::{EventBus, Id as CoreId};
 use crate::text::{clip_to_width, screen_width};
-use crate::themes::{Theme, ThemeScope, THEME_NORMAL, THEME_PRIMARY};
+use crate::themes::{THEME_NORMAL, THEME_PRIMARY, Theme, ThemeScope};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, GetValue, HandleEvent,
     Identified, Render, SetValue, SizeConstraint, SizeHint, ThemeBinding, Themed, UiAction,
@@ -299,7 +299,8 @@ impl<Id: Clone + Eq + Hash + 'static> DropDownMenu<Id> {
                 .with_border_type(BorderType::from_theme_value(&trigger_border_type)),
         );
         let overlay_border_type =
-            self.theme_scope.text_or(&theme, "dropdown.border.type", "rounded");
+            self.theme_scope
+                .text_or(&theme, "dropdown.border.type", "rounded");
         let overlay_border_style = self.theme_scope.style_or(
             &theme,
             "dropdown.border.default",
@@ -371,17 +372,21 @@ impl<Id: Clone + Eq + Hash + 'static> DropDownMenu<Id> {
 
     fn checkbox_glyph(&self, theme: &Theme, checked: bool) -> String {
         if checked {
-            self.theme_scope.text_or(theme, "item.checkbox.checked.glyph", "\u{2611}")
+            self.theme_scope
+                .text_or(theme, "item.checkbox.checked.glyph", "\u{2611}")
         } else {
-            self.theme_scope.text_or(theme, "item.checkbox.unchecked.glyph", "\u{2610}")
+            self.theme_scope
+                .text_or(theme, "item.checkbox.unchecked.glyph", "\u{2610}")
         }
     }
 
     fn radio_glyph(&self, theme: &Theme, selected: bool) -> String {
         if selected {
-            self.theme_scope.text_or(theme, "item.radio.selected.glyph", "\u{25C9}")
+            self.theme_scope
+                .text_or(theme, "item.radio.selected.glyph", "\u{25C9}")
         } else {
-            self.theme_scope.text_or(theme, "item.radio.unselected.glyph", "\u{25EF}")
+            self.theme_scope
+                .text_or(theme, "item.radio.unselected.glyph", "\u{25EF}")
         }
     }
 
@@ -402,14 +407,17 @@ impl<Id: Clone + Eq + Hash + 'static> DropDownMenu<Id> {
             return String::new();
         }
         if self.state.is_open {
-            self.theme_scope.text_or(theme, "icon.open.glyph", "\u{25BE}")
+            self.theme_scope
+                .text_or(theme, "icon.open.glyph", "\u{25BE}")
         } else {
-            self.theme_scope.text_or(theme, "icon.closed.glyph", "\u{25B8}")
+            self.theme_scope
+                .text_or(theme, "icon.closed.glyph", "\u{25B8}")
         }
     }
 
     fn submenu_glyph(&self, theme: &Theme) -> String {
-        self.theme_scope.text_or(theme, "item.submenu.glyph", "\u{25B8}")
+        self.theme_scope
+            .text_or(theme, "item.submenu.glyph", "\u{25B8}")
     }
 
     fn anchor_outer(&self, area: Rect, border: &BorderStyle) -> Rect {
@@ -427,10 +435,7 @@ impl<Id: Clone + Eq + Hash + 'static> DropDownMenu<Id> {
         let trigger_outer = inset_rect(area, self.state.padding.margin);
         let trigger_content = if border.has_border() {
             border
-                .content_area_with_title(
-                    trigger_outer,
-                    self.chrome.border().title_text().is_some(),
-                )
+                .content_area_with_title(trigger_outer, self.chrome.border().title_text().is_some())
                 .map(|inner| inset_rect(inner, self.state.padding.padding))
                 .unwrap_or_default()
         } else {
@@ -445,7 +450,10 @@ impl<Id: Clone + Eq + Hash + 'static> DropDownMenu<Id> {
         if !self.state.is_open {
             return info;
         }
-        let root_width = popup_width(self.items_at_level(0), &self.submenu_glyph(&Theme::default()));
+        let root_width = popup_width(
+            self.items_at_level(0),
+            &self.submenu_glyph(&Theme::default()),
+        );
         let root_popup = measure_popup_list(
             self.anchor_outer(area, border),
             frame_area,
@@ -465,9 +473,11 @@ impl<Id: Clone + Eq + Hash + 'static> DropDownMenu<Id> {
             if level + 1 >= info.popups.len() {
                 break;
             }
-            let Some(parent_row) =
-                row_rect_at(&current_popup, self.scroll_at(level), self.state.open_path[level])
-            else {
+            let Some(parent_row) = row_rect_at(
+                &current_popup,
+                self.scroll_at(level),
+                self.state.open_path[level],
+            ) else {
                 break;
             };
             let items = self.items_at_level(level + 1);
@@ -589,7 +599,13 @@ impl<Id: Clone + Eq + Hash + 'static> DropDownMenu<Id> {
     }
 
     fn path_to_item(&self, level: usize, index: usize) -> Vec<usize> {
-        let mut path = self.state.open_path.iter().copied().take(level).collect::<Vec<_>>();
+        let mut path = self
+            .state
+            .open_path
+            .iter()
+            .copied()
+            .take(level)
+            .collect::<Vec<_>>();
         path.push(index);
         path
     }
@@ -714,7 +730,9 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for DropDownMen
         let mut resolved = self.clone();
         let theme = resolved.theme_binding.resolve(&Theme::default());
         resolved.apply_theme_to_self(theme.clone());
-        let border = resolved.chrome.resolved_visual(&theme, resolved.focused, resolved.hovered);
+        let border = resolved
+            .chrome
+            .resolved_visual(&theme, resolved.focused, resolved.hovered);
         let info = resolved.measure_render(area, terminal_frame_area(area), &border);
         point_in_rect(column, row, area)
             || (0..info.levels).any(|level| {
@@ -725,7 +743,9 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for DropDownMen
     fn handle_event(&mut self, area: Rect, event: UiRawEvent, bus: &mut EventBus) -> EventResult {
         let theme = self.theme_binding.resolve(&Theme::default());
         self.apply_theme_to_self(theme.clone());
-        let border = self.chrome.resolved_visual(&theme, self.focused, self.hovered);
+        let border = self
+            .chrome
+            .resolved_visual(&theme, self.focused, self.hovered);
         let info = self.measure_render(area, terminal_frame_area(area), &border);
         match event {
             UiRawEvent::Activate => {
@@ -790,7 +810,8 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for DropDownMen
             UiRawEvent::MouseMove { column, row } => {
                 self.hovered = point_in_rect(column, row, area);
                 if self.state.is_open
-                    && let Some(result) = self.handle_popup_mouse_move(&info, column, row, &theme, bus)
+                    && let Some(result) =
+                        self.handle_popup_mouse_move(&info, column, row, &theme, bus)
                 {
                     return result;
                 }
@@ -831,9 +852,15 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for DropDownMen
                     }
                 }
                 let open_mode_match = if right_click {
-                    matches!(self.state.open_mode, MenuOpenMode::RightClick | MenuOpenMode::Both)
+                    matches!(
+                        self.state.open_mode,
+                        MenuOpenMode::RightClick | MenuOpenMode::Both
+                    )
                 } else {
-                    matches!(self.state.open_mode, MenuOpenMode::LeftClick | MenuOpenMode::Both)
+                    matches!(
+                        self.state.open_mode,
+                        MenuOpenMode::LeftClick | MenuOpenMode::Both
+                    )
                 };
                 if point_in_rect(column, row, area) && open_mode_match {
                     self.open_at(Rect::new(column, row, 1, 1));
@@ -861,8 +888,9 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> HandleEvent for DropDownMen
                     .items_at_level(level)
                     .len()
                     .saturating_sub(self.state.max_dropdown_rows.max(1));
-                self.state.scroll_path[level] =
-                    self.state.scroll_path[level].saturating_add(1).min(max_scroll);
+                self.state.scroll_path[level] = self.state.scroll_path[level]
+                    .saturating_add(1)
+                    .min(max_scroll);
                 EventResult::Handled
             }
             _ => EventResult::Bubble,
@@ -878,7 +906,9 @@ impl<Id: Clone + Eq + Hash + 'static> Render for DropDownMenu<Id> {
         let mut resolved = self.clone();
         let theme = resolved.theme_binding.resolve(&ctx.theme);
         resolved.apply_theme_to_self(theme.clone());
-        let border = resolved.chrome.resolved_visual(&theme, resolved.focused, resolved.hovered);
+        let border = resolved
+            .chrome
+            .resolved_visual(&theme, resolved.focused, resolved.hovered);
         let trigger_style = resolved.trigger_style(&theme);
         let icon_style = resolved.icon_style(&theme, trigger_style);
         let info = resolved.measure_render(area, terminal_frame_area(area), &border);
@@ -895,7 +925,14 @@ impl<Id: Clone + Eq + Hash + 'static> Render for DropDownMenu<Id> {
             let reserved = if icon.is_empty() { 0 } else { 2 };
             let text_width = info.trigger_content.width.saturating_sub(reserved) as usize;
             let clipped = clip_to_width(&resolved.state.text, text_width);
-            let mut spans = vec![Span::styled(format!("{}{}", clipped, " ".repeat(text_width.saturating_sub(screen_width(&clipped)))), trigger_style)];
+            let mut spans = vec![Span::styled(
+                format!(
+                    "{}{}",
+                    clipped,
+                    " ".repeat(text_width.saturating_sub(screen_width(&clipped)))
+                ),
+                trigger_style,
+            )];
             if !icon.is_empty() {
                 spans.push(Span::styled(" ", trigger_style));
                 spans.push(Span::styled(icon, icon_style));
@@ -982,7 +1019,14 @@ impl<Id: Clone + Eq + Hash + 'static> Render for DropDownMenu<Id> {
                         spans.push(Span::styled(marker, style));
                         spans.push(Span::styled(" ".to_string(), style));
                     }
-                    spans.push(Span::styled(format!("{}{}", clipped, " ".repeat(text_width.saturating_sub(screen_width(&clipped)))), style));
+                    spans.push(Span::styled(
+                        format!(
+                            "{}{}",
+                            clipped,
+                            " ".repeat(text_width.saturating_sub(screen_width(&clipped)))
+                        ),
+                        style,
+                    ));
                     if !accelerator.is_empty() {
                         spans.push(Span::styled("  ".to_string(), style));
                         spans.push(Span::styled(accelerator, style));
@@ -1006,7 +1050,11 @@ impl<Id: Clone + Eq + Hash + 'static> Component for DropDownMenu<Id> {
             .saturating_add(self.state.padding.padding.left)
             .saturating_add(self.state.padding.padding.right)
             .max(6);
-        let height = if self.chrome.visual().has_border() { 3 } else { 1 };
+        let height = if self.chrome.visual().has_border() {
+            3
+        } else {
+            1
+        };
         SizeHint::fixed(
             self.size_constraint
                 .apply_to(ComponentSize::new(width, height)),
@@ -1036,7 +1084,8 @@ impl<Id: Clone + Eq + Hash + 'static> SetValue for DropDownMenu<Id> {
 
 fn popup_width(items: &[DropDownMenuItem], submenu_glyph: &str) -> u16 {
     let glyph_extra = if submenu_glyph.is_empty() { 0 } else { 2 };
-    items.iter()
+    items
+        .iter()
         .map(|item| {
             if item.separator {
                 1
@@ -1046,10 +1095,7 @@ fn popup_width(items: &[DropDownMenuItem], submenu_glyph: &str) -> u16 {
                 } else {
                     0
                 };
-                let accel_extra = item
-                    .accelerator
-                    .map(|_| 3u16)
-                    .unwrap_or(0);
+                let accel_extra = item.accelerator.map(|_| 3u16).unwrap_or(0);
                 screen_width(&item.value).min(u16::MAX as usize) as u16
                     + marker_extra
                     + accel_extra
@@ -1070,11 +1116,7 @@ fn reset_navigation(state: &mut DropDownMenuState) {
     ensure_visible_level(state, &cloned, 0);
 }
 
-fn ensure_visible_level(
-    state: &mut DropDownMenuState,
-    items: &[DropDownMenuItem],
-    level: usize,
-) {
+fn ensure_visible_level(state: &mut DropDownMenuState, items: &[DropDownMenuItem], level: usize) {
     if state.highlight_path.len() <= level {
         return;
     }
@@ -1097,11 +1139,7 @@ fn first_highlightable_index(items: &[DropDownMenuItem]) -> Option<usize> {
     items.iter().position(DropDownMenuItem::is_highlightable)
 }
 
-fn next_highlightable_index(
-    items: &[DropDownMenuItem],
-    start: usize,
-    delta: i32,
-) -> Option<usize> {
+fn next_highlightable_index(items: &[DropDownMenuItem], start: usize, delta: i32) -> Option<usize> {
     if items.is_empty() {
         return None;
     }

@@ -1,25 +1,21 @@
 use std::hash::Hash;
 
-use ratatui::buffer::Buffer;
 use crossterm::event::KeyCode;
+use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::Alignment;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
-use ratatui::Frame;
 
-use crate::components::border::{
-    BorderPropagation, BorderStyle, BorderType, ControlChrome,
-};
+use crate::components::border::{BorderPropagation, BorderStyle, BorderType, ControlChrome};
 use crate::components::label::{LabelState, draw_label_buffer};
-use crate::text::screen_width;
-use crate::components::padding::{inset_rect, Padding};
+use crate::components::padding::{Padding, inset_rect};
 use crate::system::{EventBus, TooltipBehavior, TooltipTarget};
-use crate::themes::{
-    Theme, ThemeScope, THEME_BORDER, THEME_BORDER_FOCUS, THEME_NORMAL,
-};
+use crate::text::screen_width;
+use crate::themes::{THEME_BORDER, THEME_BORDER_FOCUS, THEME_NORMAL, Theme, ThemeScope};
 use crate::traits::{
     Click, Component, ComponentContext, ComponentSize, ComponentValue, EventResult, Focusable,
     GetValue, HandleEvent, Identified, Render, RenderBuffer, SetValue, SizeConstraint,
@@ -156,14 +152,18 @@ impl<Id: Clone + Eq + Hash + 'static> CheckBox<Id> {
     }
 
     pub fn with_checked_glyph(mut self, glyph: impl Into<String>) -> Self {
-        self.theme_scope
-            .set("glyph.selected.glyph", crate::themes::ThemeValue::Text(glyph.into()));
+        self.theme_scope.set(
+            "glyph.selected.glyph",
+            crate::themes::ThemeValue::Text(glyph.into()),
+        );
         self
     }
 
     pub fn with_unchecked_glyph(mut self, glyph: impl Into<String>) -> Self {
-        self.theme_scope
-            .set("glyph.default.glyph", crate::themes::ThemeValue::Text(glyph.into()));
+        self.theme_scope.set(
+            "glyph.default.glyph",
+            crate::themes::ThemeValue::Text(glyph.into()),
+        );
         self
     }
 
@@ -174,8 +174,10 @@ impl<Id: Clone + Eq + Hash + 'static> CheckBox<Id> {
 
     pub fn with_padding(mut self, padding: Padding) -> Self {
         self.state.padding = padding;
-        self.theme_scope
-            .set("default.padding", crate::themes::ThemeValue::Padding(padding));
+        self.theme_scope.set(
+            "default.padding",
+            crate::themes::ThemeValue::Padding(padding),
+        );
         self
     }
 
@@ -207,7 +209,9 @@ impl<Id: Clone + Eq + Hash + 'static> CheckBox<Id> {
         let content_width = glyph_width.saturating_add(label_width);
         let title_width = text_width(self.chrome.border().title_text().unwrap_or(""));
         let inner_width = content_width.max(title_width);
-        let border = self.chrome.resolved_visual(&crate::themes::Theme::default(), false, false);
+        let border = self
+            .chrome
+            .resolved_visual(&crate::themes::Theme::default(), false, false);
         inner_width
             .saturating_add(self.state.padding.width_overhead())
             .saturating_add(border.width_overhead())
@@ -219,7 +223,9 @@ impl<Id: Clone + Eq + Hash + 'static> CheckBox<Id> {
     }
 
     pub fn preferred_height(&self) -> u16 {
-        let border = self.chrome.resolved_visual(&crate::themes::Theme::default(), false, false);
+        let border = self
+            .chrome
+            .resolved_visual(&crate::themes::Theme::default(), false, false);
         let mut height = 1u16.saturating_add(self.state.padding.height_overhead());
 
         if border.has_border() {
@@ -333,9 +339,7 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for CheckBox<Id> {
         let resolved_theme = resolved.theme_binding.resolve(&ctx.theme);
         resolved.apply_theme_to_self(resolved_theme.clone());
         let border = if resolved.focused || resolved.hovered {
-            resolved
-                .chrome
-                .resolved_visual(&resolved_theme, true, true)
+            resolved.chrome.resolved_visual(&resolved_theme, true, true)
         } else {
             resolved
                 .chrome
@@ -343,20 +347,28 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for CheckBox<Id> {
         }
         .with_title(resolved.chrome.border().title_text().unwrap_or(""));
         let outer = inset_rect(area, resolved.state.padding.margin);
-        let Some(content_area) =
-            resolved.chrome.border().content_area(outer, &border)
-        else {
+        let Some(content_area) = resolved.chrome.border().content_area(outer, &border) else {
             return;
         };
         if !border.has_border() && resolved.chrome.border().title_text().is_some() {
             let title_area = Rect::new(outer.x, outer.y, outer.width, 1);
             let title_style = if resolved.hovered && !resolved.focused {
-                resolved.theme_scope.style_or(&resolved_theme, "label.default", Style::default()).add_modifier(Modifier::BOLD)
+                resolved
+                    .theme_scope
+                    .style_or(&resolved_theme, "label.default", Style::default())
+                    .add_modifier(Modifier::BOLD)
             } else {
-                resolved.theme_scope.style_or(&resolved_theme, "label.default", Style::default())
+                resolved
+                    .theme_scope
+                    .style_or(&resolved_theme, "label.default", Style::default())
             };
             let title = Paragraph::new(Line::from(Span::styled(
-                resolved.chrome.border().title_text().unwrap_or("").to_string(),
+                resolved
+                    .chrome
+                    .border()
+                    .title_text()
+                    .unwrap_or("")
+                    .to_string(),
                 title_style,
             )))
             .alignment(Alignment::Left);
@@ -395,13 +407,15 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for CheckBox<Id> {
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Component for CheckBox<Id> {
-fn size_hint(&self) -> crate::traits::SizeHint {
+    fn size_hint(&self) -> crate::traits::SizeHint {
         crate::traits::SizeHint::fixed({
-        self.size_constraint
-            .apply_to(ComponentSize::new(self.preferred_width(), self.preferred_height()))
-    
+            self.size_constraint.apply_to(ComponentSize::new(
+                self.preferred_width(),
+                self.preferred_height(),
+            ))
         })
-    }}
+    }
+}
 
 impl<Id: Clone + Eq + Hash + 'static> SetValue for CheckBox<Id> {
     fn set_value(&mut self, value: ComponentValue) -> bool {
@@ -414,19 +428,17 @@ impl<Id: Clone + Eq + Hash + 'static> SetValue for CheckBox<Id> {
                 self.state.checked = value != 0.0;
                 true
             }
-            ComponentValue::Text(value) => {
-                match value.trim().to_ascii_lowercase().as_str() {
-                    "true" | "1" | "yes" | "on" => {
-                        self.state.checked = true;
-                        true
-                    }
-                    "false" | "0" | "no" | "off" => {
-                        self.state.checked = false;
-                        true
-                    }
-                    _ => false,
+            ComponentValue::Text(value) => match value.trim().to_ascii_lowercase().as_str() {
+                "true" | "1" | "yes" | "on" => {
+                    self.state.checked = true;
+                    true
                 }
-            }
+                "false" | "0" | "no" | "off" => {
+                    self.state.checked = false;
+                    true
+                }
+                _ => false,
+            },
             ComponentValue::Multiple(_) => false,
         }
     }
@@ -438,7 +450,13 @@ impl<Id: Clone + Eq + Hash + 'static> GetValue for CheckBox<Id> {
     }
 }
 
-pub fn draw_checkbox(frame: &mut Frame<'_>, area: Rect, state: &CheckboxState, theme_scope: &ThemeScope, theme: &Theme) {
+pub fn draw_checkbox(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &CheckboxState,
+    theme_scope: &ThemeScope,
+    theme: &Theme,
+) {
     draw_checkbox_buffer(area, frame.buffer_mut(), state, theme_scope, theme);
 }
 
@@ -454,9 +472,17 @@ pub fn draw_checkbox_buffer(
     }
 
     let glyph = if state.checked {
-        theme_scope.text_or(theme, "glyph.selected.glyph", DEFAULT_CHECKBOX_GLYPH_CHECKED)
+        theme_scope.text_or(
+            theme,
+            "glyph.selected.glyph",
+            DEFAULT_CHECKBOX_GLYPH_CHECKED,
+        )
     } else {
-        theme_scope.text_or(theme, "glyph.default.glyph", DEFAULT_CHECKBOX_GLYPH_UNCHECKED)
+        theme_scope.text_or(
+            theme,
+            "glyph.default.glyph",
+            DEFAULT_CHECKBOX_GLYPH_UNCHECKED,
+        )
     };
     let text_style = theme_scope.style_or(theme, "label.default", Style::default());
     let check_style = if state.checked {
@@ -481,14 +507,23 @@ pub fn draw_checkbox_buffer(
             p.render(area, buf);
         }
         CheckboxLabel::Component(label) => {
-            let glyph_only_width = screen_width(
-                    &theme_scope.text_or(theme, "glyph.selected.glyph", DEFAULT_CHECKBOX_GLYPH_CHECKED),
-                )
-                .max(screen_width(
-                    &theme_scope.text_or(theme, "glyph.default.glyph", DEFAULT_CHECKBOX_GLYPH_UNCHECKED),
-                ))
-                .min(u16::MAX as usize) as u16;
-            let glyph_area = Rect::new(area.x, area.y, glyph_only_width.min(area.width), area.height);
+            let glyph_only_width = screen_width(&theme_scope.text_or(
+                theme,
+                "glyph.selected.glyph",
+                DEFAULT_CHECKBOX_GLYPH_CHECKED,
+            ))
+            .max(screen_width(&theme_scope.text_or(
+                theme,
+                "glyph.default.glyph",
+                DEFAULT_CHECKBOX_GLYPH_UNCHECKED,
+            )))
+            .min(u16::MAX as usize) as u16;
+            let glyph_area = Rect::new(
+                area.x,
+                area.y,
+                glyph_only_width.min(area.width),
+                area.height,
+            );
             let glyph_widget =
                 Paragraph::new(Line::from(Span::styled(glyph.to_string(), check_style)))
                     .alignment(Alignment::Left);
@@ -524,7 +559,12 @@ pub fn draw_checkbox_buffer(
             if label_area.width == 0 || label_area.height == 0 {
                 return;
             }
-            draw_label_buffer(label_area, buf, label, &BorderStyle::from_preset(crate::components::border::BorderPreset::None));
+            draw_label_buffer(
+                label_area,
+                buf,
+                label,
+                &BorderStyle::from_preset(crate::components::border::BorderPreset::None),
+            );
         }
     }
 }
@@ -568,7 +608,10 @@ impl<Id: Clone + Eq + Hash + 'static> CheckBox<Id> {
         );
         let normal = theme.fgbg_or_default(THEME_NORMAL);
         if !self.theme_scope.has("label.default.fg") {
-            self.theme_scope.set_style("label.default", Style::default().fg(normal.fg).bg(normal.bg));
+            self.theme_scope.set_style(
+                "label.default",
+                Style::default().fg(normal.fg).bg(normal.bg),
+            );
         }
         let glyph_default_style = self.theme_scope.style_or(
             &theme,
@@ -576,7 +619,8 @@ impl<Id: Clone + Eq + Hash + 'static> CheckBox<Id> {
             Style::default().fg(Color::Gray).bg(Color::Rgb(32, 32, 32)),
         );
         if !self.theme_scope.has("glyph.default.fg") {
-            self.theme_scope.set_style("glyph.default", glyph_default_style);
+            self.theme_scope
+                .set_style("glyph.default", glyph_default_style);
         }
         if !self.theme_scope.has("glyph.selected.fg") {
             self.theme_scope.set_style(
@@ -588,35 +632,42 @@ impl<Id: Clone + Eq + Hash + 'static> CheckBox<Id> {
         if !self.theme_scope.has("glyph.selected.glyph") {
             self.theme_scope.set(
                 "glyph.selected.glyph",
-                crate::themes::ThemeValue::Text(
-                    self.theme_scope
-                        .text_or(&theme, "glyph.selected.glyph", DEFAULT_CHECKBOX_GLYPH_CHECKED),
-                ),
+                crate::themes::ThemeValue::Text(self.theme_scope.text_or(
+                    &theme,
+                    "glyph.selected.glyph",
+                    DEFAULT_CHECKBOX_GLYPH_CHECKED,
+                )),
             );
         }
         if !self.theme_scope.has("glyph.default.glyph") {
             self.theme_scope.set(
                 "glyph.default.glyph",
-                crate::themes::ThemeValue::Text(
-                    self.theme_scope
-                        .text_or(&theme, "glyph.default.glyph", DEFAULT_CHECKBOX_GLYPH_UNCHECKED),
-                ),
+                crate::themes::ThemeValue::Text(self.theme_scope.text_or(
+                    &theme,
+                    "glyph.default.glyph",
+                    DEFAULT_CHECKBOX_GLYPH_UNCHECKED,
+                )),
             );
         }
         if !self.theme_scope.has("default.padding") {
-            self.theme_scope
-                .set("default.padding", crate::themes::ThemeValue::Padding(self.state.padding));
+            self.theme_scope.set(
+                "default.padding",
+                crate::themes::ThemeValue::Padding(self.state.padding),
+            );
         } else {
-            self.state.padding = self.theme_scope.padding_or(&theme, "default.padding", self.state.padding);
+            self.state.padding =
+                self.theme_scope
+                    .padding_or(&theme, "default.padding", self.state.padding);
         }
     }
 }
 
 fn checkbox_glyph_width(theme_scope: &ThemeScope) -> u16 {
-    screen_width(
-        &theme_scope.text_or(&Theme::default(), "glyph.selected.glyph", DEFAULT_CHECKBOX_GLYPH_CHECKED),
-    )
+    screen_width(&theme_scope.text_or(
+        &Theme::default(),
+        "glyph.selected.glyph",
+        DEFAULT_CHECKBOX_GLYPH_CHECKED,
+    ))
     .saturating_add(1)
     .min(u16::MAX as usize) as u16
 }
-

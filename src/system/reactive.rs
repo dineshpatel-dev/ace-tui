@@ -7,7 +7,9 @@ pub struct EventBus<E: Clone> {
 
 impl<E: Clone> EventBus<E> {
     pub fn new() -> Self {
-        Self { subscribers: Vec::new() }
+        Self {
+            subscribers: Vec::new(),
+        }
     }
 
     pub fn subscribe(&mut self) -> usize {

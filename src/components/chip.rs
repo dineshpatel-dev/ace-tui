@@ -1,15 +1,15 @@
 use std::hash::Hash;
 
+use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::widgets::{Paragraph, Widget};
-use ratatui::Frame;
 
 use crate::components::border::{BorderStyle, BorderType, ControlChrome};
 use crate::components::padding::{Padding, inset_rect};
 use crate::text::screen_width;
-use crate::themes::{Theme, THEME_PRIMARY};
+use crate::themes::{THEME_PRIMARY, Theme};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent, Identified,
     Render, RenderBuffer, SizeConstraint, ThemeBinding, Themed, UiRawEvent,
@@ -94,8 +94,12 @@ impl<Id: Clone + Eq + Hash + 'static> Chip<Id> {
     }
 
     pub fn with_no_border(mut self) -> Self {
-        self.chrome
-            .set_visual(self.chrome.visual().clone().with_border_type(BorderType::None));
+        self.chrome.set_visual(
+            self.chrome
+                .visual()
+                .clone()
+                .with_border_type(BorderType::None),
+        );
         self
     }
 
@@ -121,8 +125,7 @@ impl<Id: Clone + Eq + Hash + 'static> Chip<Id> {
     }
 
     pub fn preferred_height(&self) -> u16 {
-        1u16
-            .saturating_add(self.state.padding.height_overhead())
+        1u16.saturating_add(self.state.padding.height_overhead())
             .max(1)
     }
 }
@@ -167,10 +170,16 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for Chip<Id> {
             return;
         }
 
-        let Some(content_outer) = resolved.chrome.border().content_area(outer, resolved.chrome.visual()) else {
+        let Some(content_outer) = resolved
+            .chrome
+            .border()
+            .content_area(outer, resolved.chrome.visual())
+        else {
             return;
         };
-        Paragraph::new("").style(resolved.state.background_style).render(outer, buf);
+        Paragraph::new("")
+            .style(resolved.state.background_style)
+            .render(outer, buf);
 
         let inner = inset_rect(content_outer, resolved.state.padding.padding);
         if inner.width == 0 || inner.height == 0 {
@@ -185,13 +194,15 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for Chip<Id> {
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Component for Chip<Id> {
-fn size_hint(&self) -> crate::traits::SizeHint {
+    fn size_hint(&self) -> crate::traits::SizeHint {
         crate::traits::SizeHint::fixed({
-        self.size_constraint
-            .apply_to(ComponentSize::new(self.preferred_width(), self.preferred_height()))
-    
+            self.size_constraint.apply_to(ComponentSize::new(
+                self.preferred_width(),
+                self.preferred_height(),
+            ))
         })
-    }}
+    }
+}
 
 impl<Id: Clone + Eq + Hash + 'static> Focusable for Chip<Id> {
     fn set_focused(&mut self, _focused: bool) {}
@@ -202,7 +213,12 @@ impl<Id: Clone + Eq + Hash + 'static> Focusable for Chip<Id> {
 }
 
 impl<Id: Clone + Eq + Hash + 'static> HandleEvent for Chip<Id> {
-    fn handle_event(&mut self, _area: Rect, _event: UiRawEvent, _bus: &mut EventBus) -> EventResult {
+    fn handle_event(
+        &mut self,
+        _area: Rect,
+        _event: UiRawEvent,
+        _bus: &mut EventBus,
+    ) -> EventResult {
         EventResult::Bubble
     }
 }
@@ -219,4 +235,3 @@ impl<Id: Clone + Eq + Hash + 'static> Chip<Id> {
     }
 }
 use crate::system::EventBus;
-

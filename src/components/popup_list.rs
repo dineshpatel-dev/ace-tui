@@ -1,11 +1,11 @@
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::text::Line;
 use ratatui::widgets::{Clear, Paragraph};
-use ratatui::Frame;
 
 use crate::components::border::{BorderType, ComponentBorder};
-use crate::components::scroll_pane::{draw_scroll_pane, ScrollPaneState};
+use crate::components::scroll_pane::{ScrollPaneState, draw_scroll_pane};
 
 #[derive(Clone, Debug, Default)]
 pub struct PopupListStyle {
@@ -46,7 +46,8 @@ pub fn measure_popup_list(
         .saturating_sub(below_y);
     let above_space = anchor_outer.y.saturating_sub(frame_area.y);
 
-    let (drop_y, drop_h, attached_below) = if below_space >= desired_h || below_space >= above_space {
+    let (drop_y, drop_h, attached_below) = if below_space >= desired_h || below_space >= above_space
+    {
         (below_y, desired_h.min(below_space), true)
     } else if parent_has_border {
         let h = desired_h.min(above_space.saturating_add(1));
@@ -67,7 +68,9 @@ pub fn measure_popup_list(
     let outer_x = anchor_outer.x.clamp(frame_area.x, max_x);
     let outer = Rect::new(outer_x, drop_y, outer_width, drop_h);
     let content = if popup_style.border.visual().has_border() {
-        popup_style.border.content_area(outer, popup_style.border.visual())
+        popup_style
+            .border
+            .content_area(outer, popup_style.border.visual())
     } else {
         Some(outer)
     };
@@ -102,22 +105,38 @@ pub fn draw_popup_list<F>(
         let border = popup_style.border.visual().clone();
         let _ = border.render(frame, drop_outer);
         if parent_has_border && info.attached_below {
-            patch_attached_top_edge(
-                frame,
-                drop_outer,
-                border.border_type(),
-                border.style(),
-            );
+            patch_attached_top_edge(frame, drop_outer, border.border_type(), border.style());
         }
     }
 
-    let pane = ScrollPaneState {
+    let pane = popup_scroll_pane_state(drop_content, total_cols, total_items, scroll);
+
+    draw_scroll_pane(frame, drop_content, &pane, |f, content, (start, end), _| {
+        let row_w = content.width as usize;
+        let mut lines = Vec::with_capacity(content.height as usize);
+        for index in start..end {
+            lines.push(line_at(index, row_w));
+        }
+        while lines.len() < content.height as usize {
+            lines.push(Line::from(" ".repeat(row_w)));
+        }
+        f.render_widget(Paragraph::new(lines), content);
+    });
+}
+
+pub fn popup_scroll_pane_state(
+    content: Rect,
+    total_cols: usize,
+    total_items: usize,
+    scroll: usize,
+) -> ScrollPaneState {
+    ScrollPaneState {
         offset: scroll,
         total_items,
-        window_items: drop_content.height as usize,
+        window_items: content.height as usize,
         x_offset: 0,
         total_cols,
-        window_cols: drop_content.width as usize,
+        window_cols: content.width as usize,
         rail_style: Style::default().fg(Color::DarkGray),
         thumb_style: Style::default().fg(Color::LightCyan),
         show_scrollbar: true,
@@ -131,19 +150,7 @@ pub fn draw_popup_list<F>(
         horizontal_track: "\u{2591}".to_string(),
         horizontal_thumb: "\u{2588}".to_string(),
         corner_glyph: "\u{2518}".to_string(),
-    };
-
-    draw_scroll_pane(frame, drop_content, &pane, |f, content, (start, end), _| {
-        let row_w = content.width as usize;
-        let mut lines = Vec::with_capacity(content.height as usize);
-        for index in start..end {
-            lines.push(line_at(index, row_w));
-        }
-        while lines.len() < content.height as usize {
-            lines.push(Line::from(" ".repeat(row_w)));
-        }
-        f.render_widget(Paragraph::new(lines), content);
-    });
+    }
 }
 
 fn patch_attached_top_edge(

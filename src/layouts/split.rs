@@ -164,7 +164,11 @@ impl<Id: Clone + Eq + Hash + 'static> SplitLayout<Id> {
                 .collect()
         };
 
-        for ((size, min), max) in sizes.iter_mut().zip(mins.iter().copied()).zip(maxes.iter().copied()) {
+        for ((size, min), max) in sizes
+            .iter_mut()
+            .zip(mins.iter().copied())
+            .zip(maxes.iter().copied())
+        {
             *size = (*size).max(1).max(min);
             if let Some(max) = max {
                 *size = (*size).min(max.max(min));
@@ -303,7 +307,8 @@ impl<Id: Clone + Eq + Hash + 'static> SplitLayout<Id> {
             SplitDirection::Horizontal => Rect::new(
                 before.x.saturating_add(before.width),
                 before.y,
-                after.x
+                after
+                    .x
                     .saturating_sub(before.x.saturating_add(before.width))
                     .max(1),
                 before.height,
@@ -312,14 +317,21 @@ impl<Id: Clone + Eq + Hash + 'static> SplitLayout<Id> {
                 before.x,
                 before.y.saturating_add(before.height),
                 before.width,
-                after.y
+                after
+                    .y
                     .saturating_sub(before.y.saturating_add(before.height))
                     .max(1),
             ),
         })
     }
 
-    fn divider_hit(&self, area: Rect, children: &[LayoutItem<Id>], column: u16, row: u16) -> Option<usize> {
+    fn divider_hit(
+        &self,
+        area: Rect,
+        children: &[LayoutItem<Id>],
+        column: u16,
+        row: u16,
+    ) -> Option<usize> {
         let child_areas = self.child_rects(area, children);
         for index in 0..children.len().saturating_sub(1) {
             if !self.is_divider_resizable(index) {
@@ -378,7 +390,11 @@ impl<Id: Clone + Eq + Hash + 'static> SplitLayout<Id> {
             1
         };
         let maxes = self.max_primary_sizes(children);
-        let pane_max_before = maxes.get(drag.divider_index).copied().flatten().unwrap_or(total);
+        let pane_max_before = maxes
+            .get(drag.divider_index)
+            .copied()
+            .flatten()
+            .unwrap_or(total);
         let pane_max_after = maxes
             .get(drag.divider_index + 1)
             .copied()
@@ -400,7 +416,6 @@ impl<Id: Clone + Eq + Hash + 'static> SplitLayout<Id> {
         self.hovered_divider = Some(drag.divider_index);
         true
     }
-
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Layout<Id> for SplitLayout<Id> {
@@ -422,7 +437,11 @@ impl<Id: Clone + Eq + Hash + 'static> Layout<Id> for SplitLayout<Id> {
     }
 
     fn replace_child(&mut self, old_id: &Id, new_id: &Id) {
-        if let Some(index) = self.child_ids.iter().position(|child_id| child_id == old_id) {
+        if let Some(index) = self
+            .child_ids
+            .iter()
+            .position(|child_id| child_id == old_id)
+        {
             self.child_ids[index] = new_id.clone();
         } else {
             self.add_child(new_id);
@@ -446,28 +465,64 @@ impl<Id: Clone + Eq + Hash + 'static> Layout<Id> for SplitLayout<Id> {
             let s = ComponentSize::new(1, 1);
             return SizeHint::new(s, s, None);
         }
-        let dividers: u16 = children.len().saturating_sub(1).try_into().unwrap_or(u16::MAX);
+        let dividers: u16 = children
+            .len()
+            .saturating_sub(1)
+            .try_into()
+            .unwrap_or(u16::MAX);
         let gap = dividers.saturating_mul(Self::DIVIDER_GAP);
         match self.direction {
             SplitDirection::Horizontal => SizeHint::new(
                 ComponentSize::new(
-                    children.iter().map(|c| c.size_hint.min.width.max(1)).fold(0u16, u16::saturating_add).saturating_add(gap),
-                    children.iter().map(|c| c.size_hint.min.height).max().unwrap_or(1),
+                    children
+                        .iter()
+                        .map(|c| c.size_hint.min.width.max(1))
+                        .fold(0u16, u16::saturating_add)
+                        .saturating_add(gap),
+                    children
+                        .iter()
+                        .map(|c| c.size_hint.min.height)
+                        .max()
+                        .unwrap_or(1),
                 ),
                 ComponentSize::new(
-                    children.iter().map(|c| c.size_hint.preferred.width).fold(0u16, u16::saturating_add).saturating_add(gap),
-                    children.iter().map(|c| c.size_hint.preferred.height).max().unwrap_or(1),
+                    children
+                        .iter()
+                        .map(|c| c.size_hint.preferred.width)
+                        .fold(0u16, u16::saturating_add)
+                        .saturating_add(gap),
+                    children
+                        .iter()
+                        .map(|c| c.size_hint.preferred.height)
+                        .max()
+                        .unwrap_or(1),
                 ),
                 None,
             ),
             SplitDirection::Vertical => SizeHint::new(
                 ComponentSize::new(
-                    children.iter().map(|c| c.size_hint.min.width).max().unwrap_or(1),
-                    children.iter().map(|c| c.size_hint.min.height.max(1)).fold(0u16, u16::saturating_add).saturating_add(gap),
+                    children
+                        .iter()
+                        .map(|c| c.size_hint.min.width)
+                        .max()
+                        .unwrap_or(1),
+                    children
+                        .iter()
+                        .map(|c| c.size_hint.min.height.max(1))
+                        .fold(0u16, u16::saturating_add)
+                        .saturating_add(gap),
                 ),
                 ComponentSize::new(
-                    children.iter().map(|c| c.size_hint.preferred.width).max().unwrap_or(1),
-                    children.iter().map(|c| c.size_hint.preferred.height).fold(0u16, u16::saturating_add).saturating_add(gap),
+                    children
+                        .iter()
+                        .map(|c| c.size_hint.preferred.width)
+                        .max()
+                        .unwrap_or(1),
+                    children
+                        .iter()
+                        .map(|c| c.size_hint.preferred.height)
+                        .fold(0u16, u16::saturating_add)
+                        .saturating_add(gap),
                 ),
                 None,
             ),

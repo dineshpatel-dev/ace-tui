@@ -2,17 +2,20 @@ use std::hash::Hash;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
 
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::widgets::{Block, Gauge};
-use ratatui::Frame;
 
-use crate::components::border::{BorderPreset, BorderPropagation, BorderStyle, BorderType, ControlChrome};
-use crate::components::padding::{inset_rect, Padding};
-use crate::themes::{Theme, THEME_BORDER, THEME_BORDER_FOCUS, THEME_PRIMARY};
+use crate::components::border::{
+    BorderPreset, BorderPropagation, BorderStyle, BorderType, ControlChrome,
+};
+use crate::components::padding::{Padding, inset_rect};
+use crate::themes::{THEME_BORDER, THEME_BORDER_FOCUS, THEME_PRIMARY, Theme};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentValue, EventResult, Focusable, GetValue,
-    HandleEvent, Identified, Render, SetValue, SizeConstraint, ThemeBinding, ThemeOverrideSet, Themed, UiRawEvent,
+    HandleEvent, Identified, Render, SetValue, SizeConstraint, ThemeBinding, ThemeOverrideSet,
+    Themed, UiRawEvent,
 };
 
 #[derive(Clone, Debug)]
@@ -264,7 +267,14 @@ impl<Id: Clone + Eq + Hash + 'static> Render for ProgressBar<Id> {
         let gauge_row = Rect::new(inner.x, inner.y, inner.width, 1);
         let percent = resolved.progress_percent();
         if let Some((start, end)) = resolved.state.gradient {
-            render_gradient_gauge(frame, gauge_row, percent, start, end, resolved.state.gauge_style);
+            render_gradient_gauge(
+                frame,
+                gauge_row,
+                percent,
+                start,
+                end,
+                resolved.state.gauge_style,
+            );
         } else {
             let gauge = Gauge::default()
                 .percent(percent)
@@ -275,26 +285,25 @@ impl<Id: Clone + Eq + Hash + 'static> Render for ProgressBar<Id> {
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Component for ProgressBar<Id> {
-fn size_hint(&self) -> crate::traits::SizeHint {
+    fn size_hint(&self) -> crate::traits::SizeHint {
         crate::traits::SizeHint::fixed({
-        let border = self.chrome.visual();
-        let mut height = 1u16
-            .saturating_add(self.state.padding.height_overhead());
-        let width = 12u16
-            .saturating_add(self.state.padding.width_overhead())
-            .saturating_add(border.width_overhead());
+            let border = self.chrome.visual();
+            let mut height = 1u16.saturating_add(self.state.padding.height_overhead());
+            let width = 12u16
+                .saturating_add(self.state.padding.width_overhead())
+                .saturating_add(border.width_overhead());
 
-        if border.has_border() {
-            height = height.saturating_add(border.height_overhead());
-        } else if self.chrome.border().title_text().is_some() {
-            height = height.saturating_add(1);
-        }
+            if border.has_border() {
+                height = height.saturating_add(border.height_overhead());
+            } else if self.chrome.border().title_text().is_some() {
+                height = height.saturating_add(1);
+            }
 
-        self.size_constraint
-            .apply_to(ComponentSize::new(width.max(1), height.max(1)))
-    
+            self.size_constraint
+                .apply_to(ComponentSize::new(width.max(1), height.max(1)))
         })
-    }}
+    }
+}
 
 impl<Id: Clone + Eq + Hash + 'static> ProgressBar<Id> {
     fn apply_theme_to_self(&mut self, theme: Theme) {
@@ -319,7 +328,10 @@ impl<Id: Clone + Eq + Hash + 'static> ProgressBar<Id> {
             return 0;
         }
 
-        let value = self.state.value.clamp(self.state.range_start, self.state.range_end);
+        let value = self
+            .state
+            .value
+            .clamp(self.state.range_start, self.state.range_end);
         let fraction = ((value - self.state.range_start) / span).clamp(0.0, 1.0);
         (fraction * 100.0).round() as u16
     }
@@ -368,11 +380,7 @@ fn render_gradient_gauge(
         } else {
             empty_bg
         };
-        let fg = if cell_fill > 0 {
-            bg
-        } else {
-            empty_fg
-        };
+        let fg = if cell_fill > 0 { bg } else { empty_fg };
         let cell = &mut buf[(x, area.y)];
         cell.set_symbol(progress_glyph(cell_fill));
         cell.set_style(Style::default().bg(empty_bg).fg(fg));
@@ -475,6 +483,4 @@ fn numeric_or_decimal(value: f64) -> ComponentValue {
     }
 }
 
-
 use crate::system::EventBus;
-

@@ -43,8 +43,35 @@ macro_rules! button {
 #[macro_export]
 macro_rules! button_danger {
     ($id:expr, $text:expr) => {
-        $crate::button!($id, $text)
-            .with_preset($crate::components::button::ButtonPreset::Danger)
+        $crate::button!($id, $text).with_preset($crate::components::button::ButtonPreset::Danger)
+    };
+}
+
+#[macro_export]
+macro_rules! button_info {
+    ($id:expr, $text:expr) => {
+        $crate::button!($id, $text).with_preset($crate::components::button::ButtonPreset::Info)
+    };
+}
+
+#[macro_export]
+macro_rules! button_secondary {
+    ($id:expr, $text:expr) => {
+        $crate::button!($id, $text).with_preset($crate::components::button::ButtonPreset::Secondary)
+    };
+}
+
+#[macro_export]
+macro_rules! button_cancel {
+    ($id:expr, $text:expr) => {
+        $crate::button!($id, $text).with_preset($crate::components::button::ButtonPreset::Secondary)
+    };
+}
+
+#[macro_export]
+macro_rules! button_delete {
+    ($id:expr, $text:expr) => {
+        $crate::button!($id, $text).with_preset($crate::components::button::ButtonPreset::Danger)
     };
 }
 

@@ -1,24 +1,21 @@
 use std::hash::Hash;
 
 use crossterm::event::{KeyCode, KeyModifiers};
-use regex::Regex;
+use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
-use ratatui::Frame;
+use regex::Regex;
 
 use crate::components::border::{
     BorderPropagation, BorderStyle, BorderType, ComponentBorder, ControlChrome,
 };
-use crate::components::padding::{inset_rect, Padding};
+use crate::components::padding::{Padding, inset_rect};
 use crate::system::{EventBus, Id as CoreId, TooltipBehavior, TooltipTarget};
-use crate::themes::{
-    Theme, THEME_BORDER, THEME_BORDER_FOCUS,
-    THEME_PRIMARY,
-};
 use crate::text::screen_width;
+use crate::themes::{THEME_BORDER, THEME_BORDER_FOCUS, THEME_PRIMARY, Theme};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentValue, EventResult, Focusable, GetValue,
     HandleEvent, Identified, Render, RenderBuffer, SetValue, SizeConstraint, SizeHint,
@@ -246,7 +243,8 @@ impl<Id: Clone + Eq + Hash + 'static> Input<Id> {
             return;
         }
         let end = char_index_to_byte_index(&self.state.text, self.cursor_position);
-        let start = char_index_to_byte_index(&self.state.text, self.cursor_position.saturating_sub(1));
+        let start =
+            char_index_to_byte_index(&self.state.text, self.cursor_position.saturating_sub(1));
         let mut candidate = self.state.text.clone();
         candidate.replace_range(start..end, "");
         if !self.is_allowed_text(&candidate) {
@@ -266,7 +264,8 @@ impl<Id: Clone + Eq + Hash + 'static> Input<Id> {
             return;
         }
         let start = char_index_to_byte_index(&self.state.text, self.cursor_position);
-        let end = char_index_to_byte_index(&self.state.text, self.cursor_position.saturating_add(1));
+        let end =
+            char_index_to_byte_index(&self.state.text, self.cursor_position.saturating_add(1));
         let mut candidate = self.state.text.clone();
         candidate.replace_range(start..end, "");
         if !self.is_allowed_text(&candidate) {
@@ -365,7 +364,9 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for Input<Id> {
                     return EventResult::Bubble;
                 }
                 self.focused = true;
-                if let Some(content) = input_content_area(area, self.chrome.border(), &self.state.padding) {
+                if let Some(content) =
+                    input_content_area(area, self.chrome.border(), &self.state.padding)
+                {
                     let relative = column.saturating_sub(content.x) as usize;
                     let text_len = self.state.text.chars().count();
                     self.cursor_position = relative.min(text_len);
@@ -412,7 +413,9 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for Input<Id> {
                         EventResult::Handled
                     }
                     KeyCode::Char(ch)
-                        if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                        if !key
+                            .modifiers
+                            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
                     {
                         self.insert_char(ch);
                         self.emit_change(bus);
@@ -424,7 +427,6 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for Input<Id> {
             _ => EventResult::Bubble,
         }
     }
-
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Render for Input<Id> {
@@ -462,7 +464,10 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for Input<Id> {
         }
 
         let (text, style) = if resolved.state.text.is_empty() {
-            (resolved.state.placeholder.clone(), resolved.state.placeholder_style)
+            (
+                resolved.state.placeholder.clone(),
+                resolved.state.placeholder_style,
+            )
         } else {
             let text_style = if !resolved.focused && resolved.invalid {
                 resolved.state.text_style.bg(INVALID_INPUT_BG)
@@ -498,7 +503,9 @@ impl<Id: Clone + Eq + Hash + 'static> Component for Input<Id> {
         let preferred_height = 1u16
             .saturating_add(self.state.padding.height_overhead())
             .saturating_add(border.height_overhead());
-        let preferred = self.size_constraint.apply_to(ComponentSize::new(preferred_width, preferred_height));
+        let preferred = self
+            .size_constraint
+            .apply_to(ComponentSize::new(preferred_width, preferred_height));
 
         let min = self.size_constraint.apply_to(ComponentSize::new(
             8u16.saturating_add(border.width_overhead()),
@@ -507,7 +514,6 @@ impl<Id: Clone + Eq + Hash + 'static> Component for Input<Id> {
 
         SizeHint::new(min, preferred, None)
     }
-
 }
 
 impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> SetValue for Input<Id> {
@@ -540,7 +546,10 @@ fn input_content_area<Id: Clone + Eq + Hash + 'static>(
     if outer.width == 0 || outer.height == 0 {
         return None;
     }
-    Some(inset_rect(border.content_area(outer, border.visual())?, padding.padding))
+    Some(inset_rect(
+        border.content_area(outer, border.visual())?,
+        padding.padding,
+    ))
 }
 
 fn input_line(
@@ -563,9 +572,8 @@ fn input_line(
     let visible_end = (visible_start + width).min(chars.len());
     let mut spans = Vec::new();
     let visible: Vec<char> = chars[visible_start..visible_end].to_vec();
-    let cursor_visible = show_cursor
-        && cursor_position >= visible_start
-        && cursor_position <= visible_end;
+    let cursor_visible =
+        show_cursor && cursor_position >= visible_start && cursor_position <= visible_end;
 
     if !cursor_visible {
         let text: String = visible.iter().collect();
@@ -579,10 +587,7 @@ fn input_line(
         spans.push(Span::styled(before, text_style));
     }
 
-    let cursor_char = visible
-        .get(cursor_local)
-        .copied()
-        .unwrap_or(' ');
+    let cursor_char = visible.get(cursor_local).copied().unwrap_or(' ');
     spans.push(Span::styled(cursor_char.to_string(), cursor_style));
 
     let after_start = cursor_local.saturating_add(usize::from(cursor_local < visible.len()));
@@ -611,4 +616,3 @@ fn point_in_rect(column: u16, row: u16, area: Rect) -> bool {
         && row >= area.y
         && row < area.y.saturating_add(area.height)
 }
-

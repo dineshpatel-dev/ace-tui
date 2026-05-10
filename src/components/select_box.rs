@@ -1,24 +1,27 @@
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::Frame;
 
 use std::hash::Hash;
 
 use crate::components::border::{
     BorderPropagation, BorderStyle, BorderType, ComponentBorder, ControlChrome,
 };
+use crate::components::padding::{Padding, inset_rect};
 use crate::components::popup_list::{
-    draw_popup_list, measure_popup_list, point_inside_popup, popup_index_from_point,
-    PopupListRenderInfo, PopupListStyle,
+    PopupListRenderInfo, PopupListStyle, draw_popup_list, measure_popup_list, point_inside_popup,
+    popup_index_from_point, popup_scroll_pane_state,
 };
-use crate::components::padding::{inset_rect, Padding};
+use crate::components::scroll_pane::{
+    ScrollDragState, ScrollTrackHit, drag_scroll_to_offset, scroll_arrow_hit, scroll_track_hit,
+    start_scroll_drag,
+};
 use crate::prelude::BorderPropagation::Local;
 use crate::system::{EventBus, Id as CoreId, TooltipBehavior, TooltipTarget};
 use crate::text::{clip_to_width, screen_width, write_styled_line};
 use crate::themes::{
-    Theme, THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_TYPE, THEME_NORMAL,
- THEME_PRIMARY,
+    THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_TYPE, THEME_NORMAL, THEME_PRIMARY, Theme,
 };
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentValue, EventResult, Focusable, GetValue,
@@ -174,6 +177,7 @@ pub struct SelectBox<Id: Clone + Eq + Hash + 'static> {
     overlay_border_override: bool,
     border_kind_override: bool,
     tooltip: TooltipBehavior,
+    scroll_drag: Option<ScrollDragState>,
 }
 
 impl<Id: Clone + Eq + Hash + 'static> SelectBox<Id> {
@@ -184,7 +188,9 @@ impl<Id: Clone + Eq + Hash + 'static> SelectBox<Id> {
             state: SelectBoxState::default(),
             chrome: ControlChrome::from_style(BorderStyle::new())
                 .with_theme_prefix("system.select.border"),
-            overlay_border: ComponentBorder::from_style(BorderStyle::new().with_border_type(BorderType::Rounded)),
+            overlay_border: ComponentBorder::from_style(
+                BorderStyle::new().with_border_type(BorderType::Rounded),
+            ),
             size_constraint: SizeConstraint::default(),
             focused: false,
             hovered: false,
@@ -193,6 +199,7 @@ impl<Id: Clone + Eq + Hash + 'static> SelectBox<Id> {
             overlay_border_override: false,
             border_kind_override: false,
             tooltip: TooltipBehavior::default(),
+            scroll_drag: None,
         }
     }
 
@@ -270,13 +277,21 @@ impl<Id: Clone + Eq + Hash + 'static> SelectBox<Id> {
         }
     }
 
-    pub fn with_overlay_border_type(self, border_type: BorderType, propagation: BorderPropagation) -> Self {
+    pub fn with_overlay_border_type(
+        self,
+        border_type: BorderType,
+        propagation: BorderPropagation,
+    ) -> Self {
         if matches!(propagation, BorderPropagation::OnlyInherited) {
             self
         } else {
             let mut this = self;
-            this.overlay_border
-                .set_visual(this.overlay_border.visual().clone().with_border_type(border_type));
+            this.overlay_border.set_visual(
+                this.overlay_border
+                    .visual()
+                    .clone()
+                    .with_border_type(border_type),
+            );
             this.overlay_border_override = true;
             this
         }
@@ -323,6 +338,24 @@ impl<Id: Clone + Eq + Hash + 'static> SelectBox<Id> {
 
     pub fn state(&self) -> &SelectBoxState {
         &self.state
+    }
+
+    /// Replace the dropdown model in-place. Resets selection to index 0,
+    /// closes any open dropdown, and clears scroll. Used when the available
+    /// options change at runtime (e.g. params dropdown reacting to a
+    /// strategy-kind change).
+    pub fn set_model(&mut self, model: KeyValueModel) {
+        self.model = model;
+        self.state.selected_index = 0;
+        self.state.highlighted_index = 0;
+        self.state.scroll = 0;
+        self.state.is_open = false;
+        clamp_state(&mut self.state, &self.model);
+    }
+
+    /// Direct read-only access to the current model.
+    pub fn model(&self) -> &KeyValueModel {
+        &self.model
     }
 
     pub fn tooltip_at(&self, area: Rect, column: u16, row: u16) -> Option<TooltipTarget<Id>> {
@@ -411,7 +444,9 @@ pub fn apply_select_action<M: SelectDataModel>(
                 state.is_open = false;
                 result.changed = true;
                 result.selected_key = model.key_at(state.selected_index).map(ToString::to_string);
-                result.selected_value = model.value_at(state.selected_index).map(ToString::to_string);
+                result.selected_value = model
+                    .value_at(state.selected_index)
+                    .map(ToString::to_string);
             }
         }
     }
@@ -440,8 +475,10 @@ pub fn draw_select_box<M: SelectDataModel>(
             .unwrap_or(state.placeholder.as_str())
     };
 
-    let desired_content_w =
-        (model.max_value_width().max(screen_width(&state.placeholder)) + 4) as u16;
+    let desired_content_w = (model
+        .max_value_width()
+        .max(screen_width(&state.placeholder))
+        + 4) as u16;
     let desired_outer_w = desired_content_w
         .saturating_add(state.padding.width_overhead())
         .saturating_add(control_border.width_overhead());
@@ -497,7 +534,10 @@ pub fn draw_select_box<M: SelectDataModel>(
         let clipped = clip_to_width(value, txt_w);
         let clipped_width = screen_width(&clipped);
         let mut spans = vec![Span::styled(
-            format!("{clipped}{}", " ".repeat(txt_w.saturating_sub(clipped_width))),
+            format!(
+                "{clipped}{}",
+                " ".repeat(txt_w.saturating_sub(clipped_width))
+            ),
             state.text_style,
         )];
         if let Some(chevron) = chevron {
@@ -507,11 +547,11 @@ pub fn draw_select_box<M: SelectDataModel>(
         write_styled_line(frame.buffer_mut(), control_content, &line);
     }
 
-        let mut render = SelectRenderInfo {
-            control_outer,
-            control_content,
-            dropdown: PopupListRenderInfo::default(),
-        };
+    let mut render = SelectRenderInfo {
+        control_outer,
+        control_content,
+        dropdown: PopupListRenderInfo::default(),
+    };
 
     if !state.is_open || model.len() == 0 {
         return render;
@@ -520,7 +560,7 @@ pub fn draw_select_box<M: SelectDataModel>(
     render.dropdown = measure_popup_list(
         control_outer,
         frame.area(),
-        control_border.has_border(),
+        false,
         &PopupListStyle {
             border: overlay_border.clone(),
         },
@@ -534,7 +574,7 @@ pub fn draw_select_box<M: SelectDataModel>(
     draw_popup_list(
         frame,
         render.dropdown,
-        control_border.has_border(),
+        false,
         &PopupListStyle {
             border: overlay_border.clone(),
         },
@@ -551,7 +591,10 @@ pub fn draw_select_box<M: SelectDataModel>(
             let clipped = clip_to_width(label, row_w);
             let clipped_width = screen_width(&clipped);
             Line::from(Span::styled(
-                format!("{clipped}{}", " ".repeat(row_w.saturating_sub(clipped_width))),
+                format!(
+                    "{clipped}{}",
+                    " ".repeat(row_w.saturating_sub(clipped_width))
+                ),
                 style,
             ))
         },
@@ -572,8 +615,10 @@ pub fn measure_select_box<M: SelectDataModel>(
         return SelectRenderInfo::default();
     }
 
-    let desired_content_w =
-        (model.max_value_width().max(screen_width(&state.placeholder)) + 4) as u16;
+    let desired_content_w = (model
+        .max_value_width()
+        .max(screen_width(&state.placeholder))
+        + 4) as u16;
     let desired_outer_w = desired_content_w
         .saturating_add(state.padding.width_overhead())
         .saturating_add(control_border.width_overhead());
@@ -620,7 +665,7 @@ pub fn measure_select_box<M: SelectDataModel>(
     render.dropdown = measure_popup_list(
         control_outer,
         frame_area,
-        control_border.has_border(),
+        false,
         &PopupListStyle {
             border: overlay_border.clone(),
         },
@@ -688,10 +733,36 @@ fn ensure_visible(state: &mut SelectBoxState, len: usize) {
     if state.highlighted_index < state.scroll {
         state.scroll = state.highlighted_index;
     } else if state.highlighted_index >= state.scroll.saturating_add(window) {
-        state.scroll = state.highlighted_index.saturating_sub(window.saturating_sub(1));
+        state.scroll = state
+            .highlighted_index
+            .saturating_sub(window.saturating_sub(1));
     }
     let max_scroll = len.saturating_sub(window);
     state.scroll = state.scroll.min(max_scroll);
+}
+
+fn set_scroll<M: SelectDataModel>(state: &mut SelectBoxState, model: &M, scroll: usize) {
+    let len = model.len();
+    let max_scroll = len.saturating_sub(state.max_dropdown_rows.max(1));
+    state.scroll = scroll.min(max_scroll);
+    keep_highlight_in_window(state, model);
+}
+
+fn keep_highlight_in_window<M: SelectDataModel>(state: &mut SelectBoxState, model: &M) {
+    let len = model.len();
+    if len == 0 {
+        state.highlighted_index = 0;
+        state.scroll = 0;
+        return;
+    }
+    let window = state.max_dropdown_rows.max(1);
+    let first = state.scroll.min(len - 1);
+    let last = first.saturating_add(window.saturating_sub(1)).min(len - 1);
+    if state.highlighted_index < first {
+        state.highlighted_index = first;
+    } else if state.highlighted_index > last {
+        state.highlighted_index = last;
+    }
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Identified<Id> for SelectBox<Id> {
@@ -722,7 +793,9 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectBox<I
     fn handles_pointer(&self, area: Rect, column: u16, row: u16) -> bool {
         let overlay_border = self.overlay_border.clone();
         let theme = self.theme_binding.resolve(&Theme::default());
-        let chrome_border = self.chrome.resolved_visual(&theme, self.focused, self.hovered);
+        let chrome_border = self
+            .chrome
+            .resolved_visual(&theme, self.focused, self.hovered);
         let info = measure_select_box(
             area,
             &self.model,
@@ -739,7 +812,9 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectBox<I
         let frame_area = terminal_frame_area(area);
         let overlay_border = self.overlay_border.clone();
         let theme = self.theme_binding.resolve(&Theme::default());
-        let chrome_border = self.chrome.resolved_visual(&theme, self.focused, self.hovered);
+        let chrome_border = self
+            .chrome
+            .resolved_visual(&theme, self.focused, self.hovered);
         let info = measure_select_box(
             area,
             &self.model,
@@ -761,65 +836,92 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectBox<I
                 match key.code {
                     crossterm::event::KeyCode::Enter => {
                         if self.state.is_open {
-                            let result =
-                                apply_select_action(&mut self.state, &self.model, SelectAction::Confirm);
+                            let result = apply_select_action(
+                                &mut self.state,
+                                &self.model,
+                                SelectAction::Confirm,
+                            );
                             self.emit_selection_action(result, bus);
                         } else {
-                            let _ = apply_select_action(&mut self.state, &self.model, SelectAction::Open);
+                            let _ = apply_select_action(
+                                &mut self.state,
+                                &self.model,
+                                SelectAction::Open,
+                            );
                         }
                         EventResult::Handled
                     }
                     crossterm::event::KeyCode::Up => {
-                        let _ = apply_select_action(&mut self.state, &self.model, SelectAction::MoveUp);
+                        let _ =
+                            apply_select_action(&mut self.state, &self.model, SelectAction::MoveUp);
                         EventResult::Handled
                     }
                     crossterm::event::KeyCode::Down => {
-                        let _ = apply_select_action(&mut self.state, &self.model, SelectAction::MoveDown);
+                        let _ = apply_select_action(
+                            &mut self.state,
+                            &self.model,
+                            SelectAction::MoveDown,
+                        );
                         EventResult::Handled
                     }
                     crossterm::event::KeyCode::PageUp => {
-                        let _ = apply_select_action(&mut self.state, &self.model, SelectAction::PageUp);
+                        let _ =
+                            apply_select_action(&mut self.state, &self.model, SelectAction::PageUp);
                         EventResult::Handled
                     }
                     crossterm::event::KeyCode::PageDown => {
-                        let _ = apply_select_action(&mut self.state, &self.model, SelectAction::PageDown);
+                        let _ = apply_select_action(
+                            &mut self.state,
+                            &self.model,
+                            SelectAction::PageDown,
+                        );
                         EventResult::Handled
                     }
                     crossterm::event::KeyCode::Home => {
-                        let _ = apply_select_action(&mut self.state, &self.model, SelectAction::Home);
+                        let _ =
+                            apply_select_action(&mut self.state, &self.model, SelectAction::Home);
                         EventResult::Handled
                     }
                     crossterm::event::KeyCode::End => {
-                        let _ = apply_select_action(&mut self.state, &self.model, SelectAction::End);
+                        let _ =
+                            apply_select_action(&mut self.state, &self.model, SelectAction::End);
                         EventResult::Handled
                     }
                     crossterm::event::KeyCode::Esc if self.state.is_open => {
-                        let _ = apply_select_action(&mut self.state, &self.model, SelectAction::Close);
+                        let _ =
+                            apply_select_action(&mut self.state, &self.model, SelectAction::Close);
                         EventResult::Handled
                     }
                     crossterm::event::KeyCode::Tab | crossterm::event::KeyCode::BackTab
                         if self.state.is_open =>
                     {
-                        let _ = apply_select_action(&mut self.state, &self.model, SelectAction::Close);
+                        let _ =
+                            apply_select_action(&mut self.state, &self.model, SelectAction::Close);
                         EventResult::Bubble
                     }
                     _ => EventResult::Bubble,
                 }
             }
             UiRawEvent::ScrollUp { .. } => {
+                if !self.state.is_open {
+                    return EventResult::Bubble;
+                }
                 let _ = apply_select_action(&mut self.state, &self.model, SelectAction::ScrollUp);
+                keep_highlight_in_window(&mut self.state, &self.model);
                 EventResult::Handled
             }
             UiRawEvent::ScrollDown { .. } => {
+                if !self.state.is_open {
+                    return EventResult::Bubble;
+                }
                 let _ = apply_select_action(&mut self.state, &self.model, SelectAction::ScrollDown);
+                keep_highlight_in_window(&mut self.state, &self.model);
                 EventResult::Handled
             }
             UiRawEvent::MoveUp
             | UiRawEvent::MoveDown
             | UiRawEvent::ScrollLeft { .. }
-            | UiRawEvent::ScrollRight { .. } => {
-                EventResult::Bubble
-            }
+            | UiRawEvent::ScrollRight { .. } => EventResult::Bubble,
             UiRawEvent::MouseMove { column, row } => {
                 self.hovered = point_inside_select(&info, column, row);
                 if self.state.is_open && point_inside_dropdown(&info, column, row) {
@@ -843,13 +945,17 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectBox<I
                 }
                 EventResult::Bubble
             }
-              UiRawEvent::MouseDown { column, row } => {
-                  if point_inside_select(&info, column, row) {
-                      self.focused = true;
-                      let _ = apply_select_action(&mut self.state, &self.model, SelectAction::ToggleOpen);
-                      return EventResult::Handled;
+            UiRawEvent::MouseDown { column, row } => {
+                if point_inside_select(&info, column, row) {
+                    self.focused = true;
+                    let _ =
+                        apply_select_action(&mut self.state, &self.model, SelectAction::ToggleOpen);
+                    return EventResult::Handled;
                 }
                 if self.state.is_open && point_inside_dropdown(&info, column, row) {
+                    if self.handle_dropdown_scrollbar_mouse_down(&info, column, row) {
+                        return EventResult::Handled;
+                    }
                     if let Some(idx) =
                         dropdown_index_from_point(&info, &self.state, &self.model, column, row)
                     {
@@ -865,8 +971,11 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectBox<I
                                     .with_value(item.value.clone()),
                             });
                         }
-                        let result =
-                            apply_select_action(&mut self.state, &self.model, SelectAction::Confirm);
+                        let result = apply_select_action(
+                            &mut self.state,
+                            &self.model,
+                            SelectAction::Confirm,
+                        );
                         self.emit_selection_action(result, bus);
                         return EventResult::Handled;
                     }
@@ -881,13 +990,88 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectBox<I
                     });
                     return EventResult::Bubble;
                 }
-                  EventResult::Bubble
-              }
-              _ => EventResult::Bubble,
-          }
-      }
+                EventResult::Bubble
+            }
+            UiRawEvent::MouseDrag { column, row } => {
+                let Some(drag) = self.scroll_drag else {
+                    return EventResult::Bubble;
+                };
+                let Some(content) = info.dropdown.content else {
+                    self.scroll_drag = None;
+                    return EventResult::Bubble;
+                };
+                let pane = popup_scroll_pane_state(
+                    content,
+                    self.model.max_value_width(),
+                    self.model.len(),
+                    self.state.scroll,
+                );
+                if let Some(offset) = drag_scroll_to_offset(content, &pane, drag, column, row) {
+                    set_scroll(&mut self.state, &self.model, offset);
+                    return EventResult::Handled;
+                }
+                EventResult::HandledClean
+            }
+            UiRawEvent::MouseUp { .. } => {
+                if self.scroll_drag.take().is_some() {
+                    return EventResult::Handled;
+                }
+                EventResult::Bubble
+            }
+            _ => EventResult::Bubble,
+        }
+    }
+}
 
-  }
+impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> SelectBox<Id> {
+    fn handle_dropdown_scrollbar_mouse_down(
+        &mut self,
+        info: &SelectRenderInfo,
+        column: u16,
+        row: u16,
+    ) -> bool {
+        let Some(content) = info.dropdown.content else {
+            return false;
+        };
+        let pane = popup_scroll_pane_state(
+            content,
+            self.model.max_value_width(),
+            self.model.len(),
+            self.state.scroll,
+        );
+        if let Some(drag) = start_scroll_drag(content, &pane, column, row) {
+            if let Some(offset) = drag_scroll_to_offset(content, &pane, drag, column, row) {
+                set_scroll(&mut self.state, &self.model, offset);
+            }
+            self.scroll_drag = Some(drag);
+            return true;
+        }
+        if let Some(hit) = scroll_arrow_hit(content, &pane, column, row) {
+            let offset = match hit {
+                crate::components::scroll_pane::ScrollArrowHit::LineUp => {
+                    self.state.scroll.saturating_sub(1)
+                }
+                crate::components::scroll_pane::ScrollArrowHit::LineDown => {
+                    self.state.scroll.saturating_add(1)
+                }
+                _ => self.state.scroll,
+            };
+            set_scroll(&mut self.state, &self.model, offset);
+            return true;
+        }
+        if let Some(hit) = scroll_track_hit(content, &pane, column, row) {
+            let page = self.state.max_dropdown_rows.max(1);
+            let offset = match hit {
+                ScrollTrackHit::PageUp => self.state.scroll.saturating_sub(page),
+                ScrollTrackHit::PageDown => self.state.scroll.saturating_add(page),
+                _ => self.state.scroll,
+            };
+            set_scroll(&mut self.state, &self.model, offset);
+            return true;
+        }
+        false
+    }
+}
 
 impl<Id: Clone + Eq + Hash + 'static> Render for SelectBox<Id> {
     fn render_with_context(&self, frame: &mut Frame<'_>, area: Rect, ctx: &ComponentContext) {
@@ -897,16 +1081,16 @@ impl<Id: Clone + Eq + Hash + 'static> Render for SelectBox<Id> {
         let mut state = resolved.state.clone();
         if resolved.focused || resolved.hovered {
             state.text_style = state.text_style.fg(Color::LightCyan);
-            let chevron_focus_colors =
-                resolved_theme.fgbg_or_default("system.select.focus");
+            let chevron_focus_colors = resolved_theme.fgbg_or_default("system.select.focus");
             state.chevron_style = Style::default()
                 .fg(chevron_focus_colors.fg)
                 .bg(chevron_focus_colors.bg);
             state.highlight_style = Style::default().bg(Color::LightCyan).fg(Color::Black);
         }
-        let control_border = resolved
-            .chrome
-            .resolved_visual(&resolved_theme, resolved.focused, resolved.hovered);
+        let control_border =
+            resolved
+                .chrome
+                .resolved_visual(&resolved_theme, resolved.focused, resolved.hovered);
         let mut overlay_border = resolved.overlay_border.clone();
         if resolved.focused || resolved.hovered {
             overlay_border.set_visual(
@@ -947,42 +1131,44 @@ impl<Id: Clone + Eq + Hash + 'static> Render for SelectBox<Id> {
 
 fn terminal_frame_area(fallback: Rect) -> Rect {
     if let Ok((width, height)) = crossterm::terminal::size() {
-        Rect::new(0, 0, width.max(fallback.x.saturating_add(fallback.width)), height.max(fallback.y.saturating_add(fallback.height)))
+        Rect::new(
+            0,
+            0,
+            width.max(fallback.x.saturating_add(fallback.width)),
+            height.max(fallback.y.saturating_add(fallback.height)),
+        )
     } else {
         fallback
     }
 }
 
-
 impl<Id: Clone + Eq + Hash + 'static> Component for SelectBox<Id> {
-fn size_hint(&self) -> crate::traits::SizeHint {
+    fn size_hint(&self) -> crate::traits::SizeHint {
         let size = {
-        let theme = self.theme_binding.resolve(&Theme::default());
-        let border = self
-            .chrome
-            .resolved_visual(&theme, false, false);
-        let desired_w = (self
-            .model
-            .max_value_width()
-            .max(screen_width(&self.state.placeholder))
-            + 4)
+            let theme = self.theme_binding.resolve(&Theme::default());
+            let border = self.chrome.resolved_visual(&theme, false, false);
+            let desired_w = (self
+                .model
+                .max_value_width()
+                .max(screen_width(&self.state.placeholder))
+                + 4)
             .min(u16::MAX as usize) as u16;
-        let width = self
-            .state
-            .control_width
-            .unwrap_or(desired_w)
-            .max(4)
-            .saturating_add(self.state.padding.width_overhead())
-            .saturating_add(border.width_overhead());
-        let height = 1u16
-            .saturating_add(self.state.padding.height_overhead())
-            .saturating_add(border.height_overhead());
-        self.size_constraint
-            .apply_to(ComponentSize::new(width.max(1), height.max(1)))
-    
+            let width = self
+                .state
+                .control_width
+                .unwrap_or(desired_w)
+                .max(4)
+                .saturating_add(self.state.padding.width_overhead())
+                .saturating_add(border.width_overhead());
+            let height = 1u16
+                .saturating_add(self.state.padding.height_overhead())
+                .saturating_add(border.height_overhead());
+            self.size_constraint
+                .apply_to(ComponentSize::new(width.max(1), height.max(1)))
         };
         crate::traits::SizeHint::fixed(size)
-    }}
+    }
+}
 
 impl<Id: Clone + Eq + Hash + 'static> SetValue for SelectBox<Id> {
     fn set_value(&mut self, value: ComponentValue) -> bool {
@@ -1019,7 +1205,6 @@ impl<Id: Clone + Eq + Hash + 'static> SetValue for SelectBox<Id> {
     }
 }
 
-
 impl<Id: Clone + Eq + Hash + 'static> GetValue for SelectBox<Id> {
     fn value(&self) -> ComponentValue {
         self.selected_item()
@@ -1038,8 +1223,9 @@ impl<Id: Clone + Eq + Hash + 'static> SelectBox<Id> {
         let primary = theme.fgbg_or_default(THEME_PRIMARY);
         let border_kind =
             BorderType::from_theme_value(&theme.text_or_default(THEME_BORDER_TYPE, "rounded"));
-        let overlay_border_kind =
-            BorderType::from_theme_value(&theme.text_or_default("system.select.dropdown.border.type", "rounded"));
+        let overlay_border_kind = BorderType::from_theme_value(
+            &theme.text_or_default("system.select.dropdown.border.type", "rounded"),
+        );
         if !self.border_kind_override {
             self.chrome.set_border_type(border_kind);
         }
@@ -1112,6 +1298,3 @@ impl<Id: Clone + Eq + Hash + 'static> SelectBox<Id> {
         });
     }
 }
-
-
-

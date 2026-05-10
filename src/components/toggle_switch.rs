@@ -1,18 +1,16 @@
 use std::hash::Hash;
 
 use crossterm::event::KeyCode;
+use ratatui::Frame;
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
-use ratatui::Frame;
 
 use crate::components::border::{BorderPropagation, BorderStyle, BorderType, ControlChrome};
-use crate::components::padding::{inset_rect, Padding};
+use crate::components::padding::{Padding, inset_rect};
 use crate::system::{EventBus, Id as CoreId, TooltipBehavior, TooltipTarget};
-use crate::themes::{
-    Theme, ThemeScope, THEME_BORDER, THEME_BORDER_FOCUS, THEME_FOCUS_MODIFIERS,
-};
+use crate::themes::{THEME_BORDER, THEME_BORDER_FOCUS, THEME_FOCUS_MODIFIERS, Theme, ThemeScope};
 use crate::traits::{
     Click, Component, ComponentContext, ComponentSize, ComponentValue, EventResult, Focusable,
     GetValue, HandleEvent, Identified, Render, RenderBuffer, SetValue, SizeConstraint,
@@ -102,8 +100,10 @@ impl<Id: Clone + Eq + Hash + 'static> ToggleSwitch<Id> {
     }
 
     pub fn with_off_text(mut self, text: impl Into<String>) -> Self {
-        self.theme_scope
-            .set("default.glyph", crate::themes::ThemeValue::Text(text.into()));
+        self.theme_scope.set(
+            "default.glyph",
+            crate::themes::ThemeValue::Text(text.into()),
+        );
         self
     }
 
@@ -114,8 +114,10 @@ impl<Id: Clone + Eq + Hash + 'static> ToggleSwitch<Id> {
 
     pub fn with_padding(mut self, padding: Padding) -> Self {
         self.state.padding = padding;
-        self.theme_scope
-            .set("default.padding", crate::themes::ThemeValue::Padding(padding));
+        self.theme_scope.set(
+            "default.padding",
+            crate::themes::ThemeValue::Padding(padding),
+        );
         self
     }
 
@@ -160,8 +162,10 @@ impl<Id: Clone + Eq + Hash + 'static> ToggleSwitch<Id> {
     }
 
     pub fn with_focus_modifiers(mut self, modifiers: Modifier) -> Self {
-        self.theme_scope
-            .set("focus.modifier", crate::themes::ThemeValue::Modifier(modifiers));
+        self.theme_scope.set(
+            "focus.modifier",
+            crate::themes::ThemeValue::Modifier(modifiers),
+        );
         self
     }
 
@@ -201,46 +205,65 @@ impl<Id: Clone + Eq + Hash + 'static> ToggleSwitch<Id> {
 
     fn text(&self) -> String {
         if self.state.checked {
-            self.theme_scope.text_or(&Theme::default(), "on.glyph", DEFAULT_ON_TEXT)
+            self.theme_scope
+                .text_or(&Theme::default(), "on.glyph", DEFAULT_ON_TEXT)
         } else {
-            self.theme_scope.text_or(&Theme::default(), "default.glyph", DEFAULT_OFF_TEXT)
+            self.theme_scope
+                .text_or(&Theme::default(), "default.glyph", DEFAULT_OFF_TEXT)
         }
     }
 
     fn style(&self) -> Style {
         let mut style = if self.disabled {
             if self.state.checked {
-                self.theme_scope.style_or(&Theme::default(), "on.disabled", Style::default())
+                self.theme_scope
+                    .style_or(&Theme::default(), "on.disabled", Style::default())
             } else {
-                self.theme_scope.style_or(&Theme::default(), "disabled", Style::default())
+                self.theme_scope
+                    .style_or(&Theme::default(), "disabled", Style::default())
             }
         } else if self.focused {
             if self.state.checked {
-                self.theme_scope.style_or(&Theme::default(), "on.focus", Style::default())
+                self.theme_scope
+                    .style_or(&Theme::default(), "on.focus", Style::default())
             } else {
-                self.theme_scope.style_or(&Theme::default(), "focus", Style::default())
+                self.theme_scope
+                    .style_or(&Theme::default(), "focus", Style::default())
             }
         } else if self.hovered {
             if self.state.checked {
-                self.theme_scope.style_or(&Theme::default(), "on.highlighted", Style::default())
+                self.theme_scope
+                    .style_or(&Theme::default(), "on.highlighted", Style::default())
             } else {
-                self.theme_scope.style_or(&Theme::default(), "highlighted", Style::default())
+                self.theme_scope
+                    .style_or(&Theme::default(), "highlighted", Style::default())
             }
         } else if self.state.checked {
-            self.theme_scope.style_or(&Theme::default(), "on", Style::default())
+            self.theme_scope
+                .style_or(&Theme::default(), "on", Style::default())
         } else {
-            self.theme_scope.style_or(&Theme::default(), "default", Style::default())
+            self.theme_scope
+                .style_or(&Theme::default(), "default", Style::default())
         };
 
         if self.focused && !self.disabled {
-            style = style.add_modifier(self.theme_scope.modifier_or(&Theme::default(), "focus.modifier", Modifier::empty()));
+            style = style.add_modifier(self.theme_scope.modifier_or(
+                &Theme::default(),
+                "focus.modifier",
+                Modifier::empty(),
+            ));
         }
         style
     }
 
     fn is_switch_style(&self) -> bool {
-        self.theme_scope.text_or(&Theme::default(), "on.glyph", DEFAULT_ON_TEXT) == DEFAULT_ON_TEXT
-            && self.theme_scope.text_or(&Theme::default(), "default.glyph", DEFAULT_OFF_TEXT) == DEFAULT_OFF_TEXT
+        self.theme_scope
+            .text_or(&Theme::default(), "on.glyph", DEFAULT_ON_TEXT)
+            == DEFAULT_ON_TEXT
+            && self
+                .theme_scope
+                .text_or(&Theme::default(), "default.glyph", DEFAULT_OFF_TEXT)
+                == DEFAULT_OFF_TEXT
     }
 
     fn emit_changed(&self, bus: &mut EventBus)
@@ -364,9 +387,7 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for ToggleSwitch<Id> {
         let resolved_theme = resolved.theme_binding.resolve(&ctx.theme);
         resolved.apply_theme_to_self(resolved_theme.clone());
         let border = if resolved.focused || resolved.hovered {
-            resolved
-                .chrome
-                .resolved_visual(&resolved_theme, true, true)
+            resolved.chrome.resolved_visual(&resolved_theme, true, true)
         } else {
             resolved
                 .chrome
@@ -382,7 +403,12 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for ToggleSwitch<Id> {
         if !border.has_border() && resolved.chrome.border().title_text().is_some() {
             let title_area = Rect::new(outer.x, outer.y, outer.width, 1);
             Paragraph::new(Line::from(Span::styled(
-                resolved.chrome.border().title_text().unwrap_or("").to_string(),
+                resolved
+                    .chrome
+                    .border()
+                    .title_text()
+                    .unwrap_or("")
+                    .to_string(),
                 resolved.style(),
             )))
             .alignment(Alignment::Left)
@@ -409,47 +435,47 @@ impl<Id: Clone + Eq + Hash + 'static> RenderBuffer for ToggleSwitch<Id> {
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Component for ToggleSwitch<Id> {
-fn size_hint(&self) -> crate::traits::SizeHint {
+    fn size_hint(&self) -> crate::traits::SizeHint {
         crate::traits::SizeHint::fixed({
-        let text_width = self
-            .theme_scope
-            .text_or(&Theme::default(), "on.glyph", DEFAULT_ON_TEXT)
-            .chars()
-            .count()
-            .max(
-                self.theme_scope
-                    .text_or(&Theme::default(), "default.glyph", DEFAULT_OFF_TEXT)
-                    .chars()
-                    .count(),
-            )
-            .min(u16::MAX as usize) as u16;
-        let title_width = self
-            .chrome
-            .border()
-            .title_text()
-            .unwrap_or("")
-            .chars()
-            .count()
-            .min(u16::MAX as usize) as u16;
-        let inner_width = text_width.max(title_width);
-        let border = self.chrome.visual();
-        let width = inner_width
-            .saturating_add(self.state.padding.width_overhead())
-            .saturating_add(border.width_overhead())
-            .max(1);
+            let text_width = self
+                .theme_scope
+                .text_or(&Theme::default(), "on.glyph", DEFAULT_ON_TEXT)
+                .chars()
+                .count()
+                .max(
+                    self.theme_scope
+                        .text_or(&Theme::default(), "default.glyph", DEFAULT_OFF_TEXT)
+                        .chars()
+                        .count(),
+                )
+                .min(u16::MAX as usize) as u16;
+            let title_width = self
+                .chrome
+                .border()
+                .title_text()
+                .unwrap_or("")
+                .chars()
+                .count()
+                .min(u16::MAX as usize) as u16;
+            let inner_width = text_width.max(title_width);
+            let border = self.chrome.visual();
+            let width = inner_width
+                .saturating_add(self.state.padding.width_overhead())
+                .saturating_add(border.width_overhead())
+                .max(1);
 
-        let mut height = 1u16.saturating_add(self.state.padding.height_overhead());
-        if border.has_border() {
-            height = height.saturating_add(border.height_overhead());
-        } else if self.chrome.border().title_text().is_some() {
-            height = height.saturating_add(1);
-        }
+            let mut height = 1u16.saturating_add(self.state.padding.height_overhead());
+            if border.has_border() {
+                height = height.saturating_add(border.height_overhead());
+            } else if self.chrome.border().title_text().is_some() {
+                height = height.saturating_add(1);
+            }
 
-        self.size_constraint
-            .apply_to(ComponentSize::new(width, height.max(1)))
-    
+            self.size_constraint
+                .apply_to(ComponentSize::new(width, height.max(1)))
         })
-    }}
+    }
+}
 
 impl<Id: Clone + Eq + Hash + 'static> SetValue for ToggleSwitch<Id> {
     fn set_value(&mut self, value: ComponentValue) -> bool {
@@ -500,48 +526,84 @@ impl<Id: Clone + Eq + Hash + 'static> ToggleSwitch<Id> {
             Style::default().fg(theme.fgbg_or_default(THEME_BORDER_FOCUS).fg),
         );
         if !self.theme_scope.has("on.glyph") {
-            self.theme_scope
-                .set("on.glyph", crate::themes::ThemeValue::Text(theme.text_or_default("system.toggle.on.glyph", DEFAULT_ON_TEXT)));
+            self.theme_scope.set(
+                "on.glyph",
+                crate::themes::ThemeValue::Text(
+                    theme.text_or_default("system.toggle.on.glyph", DEFAULT_ON_TEXT),
+                ),
+            );
         }
         if !self.theme_scope.has("default.glyph") {
-            self.theme_scope
-                .set("default.glyph", crate::themes::ThemeValue::Text(theme.text_or_default("system.toggle.default.glyph", DEFAULT_OFF_TEXT)));
+            self.theme_scope.set(
+                "default.glyph",
+                crate::themes::ThemeValue::Text(
+                    theme.text_or_default("system.toggle.default.glyph", DEFAULT_OFF_TEXT),
+                ),
+            );
         }
         if !self.theme_scope.has("on.fg") {
-            self.theme_scope.set_style("on", fgbg_style(theme.fgbg_or_default("system.toggle.on")));
+            self.theme_scope
+                .set_style("on", fgbg_style(theme.fgbg_or_default("system.toggle.on")));
         }
         if !self.theme_scope.has("default.fg") {
-            self.theme_scope.set_style("default", fgbg_style(theme.fgbg_or_default("system.toggle.default")));
+            self.theme_scope.set_style(
+                "default",
+                fgbg_style(theme.fgbg_or_default("system.toggle.default")),
+            );
         }
         if !self.theme_scope.has("on.focus.fg") {
-            self.theme_scope.set_style("on.focus", fgbg_style(theme.fgbg_or_default("system.toggle.on.focus")));
+            self.theme_scope.set_style(
+                "on.focus",
+                fgbg_style(theme.fgbg_or_default("system.toggle.on.focus")),
+            );
         }
         if !self.theme_scope.has("focus.fg") {
-            self.theme_scope.set_style("focus", fgbg_style(theme.fgbg_or_default("system.toggle.focus")));
+            self.theme_scope.set_style(
+                "focus",
+                fgbg_style(theme.fgbg_or_default("system.toggle.focus")),
+            );
         }
         if !self.theme_scope.has("on.highlighted.fg") {
-            self.theme_scope.set_style("on.highlighted", fgbg_style(theme.fgbg_or_default("system.toggle.on.highlighted")));
+            self.theme_scope.set_style(
+                "on.highlighted",
+                fgbg_style(theme.fgbg_or_default("system.toggle.on.highlighted")),
+            );
         }
         if !self.theme_scope.has("highlighted.fg") {
-            self.theme_scope.set_style("highlighted", fgbg_style(theme.fgbg_or_default("system.toggle.highlighted")));
+            self.theme_scope.set_style(
+                "highlighted",
+                fgbg_style(theme.fgbg_or_default("system.toggle.highlighted")),
+            );
         }
         if !self.theme_scope.has("on.disabled.fg") {
-            self.theme_scope.set_style("on.disabled", fgbg_style(theme.fgbg_or_default("system.toggle.on.disabled")));
+            self.theme_scope.set_style(
+                "on.disabled",
+                fgbg_style(theme.fgbg_or_default("system.toggle.on.disabled")),
+            );
         }
         if !self.theme_scope.has("disabled.fg") {
-            self.theme_scope.set_style("disabled", fgbg_style(theme.fgbg_or_default("system.toggle.disabled")));
+            self.theme_scope.set_style(
+                "disabled",
+                fgbg_style(theme.fgbg_or_default("system.toggle.disabled")),
+            );
         }
         if !self.theme_scope.has("focus.modifier") {
             self.theme_scope.set(
                 "focus.modifier",
-                crate::themes::ThemeValue::Modifier(theme.modifier_or_default(THEME_FOCUS_MODIFIERS)),
+                crate::themes::ThemeValue::Modifier(
+                    theme.modifier_or_default(THEME_FOCUS_MODIFIERS),
+                ),
             );
         }
         if !self.theme_scope.has("default.padding") {
-            self.theme_scope
-                .set("default.padding", crate::themes::ThemeValue::Padding(self.state.padding));
+            self.theme_scope.set(
+                "default.padding",
+                crate::themes::ThemeValue::Padding(self.state.padding),
+            );
         } else {
-            self.state.padding = self.theme_scope.padding_or(&theme, "default.padding", self.state.padding);
+            self.state.padding =
+                self.theme_scope
+                    .padding_or(&theme, "default.padding", self.state.padding);
         }
     }
 }
@@ -569,10 +631,16 @@ fn render_switch(area: Rect, buf: &mut ratatui::buffer::Buffer, style: Style, ch
     } else {
         area.x
     };
-    let thumb_style = Style::default().fg(style.bg.unwrap_or_default()).bg(style.fg.unwrap_or_default());
+    let thumb_style = Style::default()
+        .fg(style.bg.unwrap_or_default())
+        .bg(style.fg.unwrap_or_default());
 
     for y in area.y..area.y.saturating_add(area.height) {
-        for x in thumb_x..thumb_x.saturating_add(thumb_width).min(area.x.saturating_add(area.width)) {
+        for x in thumb_x
+            ..thumb_x
+                .saturating_add(thumb_width)
+                .min(area.x.saturating_add(area.width))
+        {
             buf[(x, y)].set_symbol(" ").set_style(thumb_style);
         }
     }

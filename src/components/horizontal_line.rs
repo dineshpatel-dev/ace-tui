@@ -1,17 +1,17 @@
 use std::hash::Hash;
 
+use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
-use ratatui::Frame;
 
 use crate::components::border::{
     BorderPreset, BorderPropagation, BorderStyle, BorderType, ControlChrome,
 };
-use crate::components::padding::{inset_rect, Padding};
+use crate::components::padding::{Padding, inset_rect};
 use crate::layouts::{FlexCross, FlexLayout, Layout, LayoutItem};
 use crate::text::screen_width;
-use crate::themes::{Theme, THEME_NORMAL};
+use crate::themes::{THEME_NORMAL, Theme};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent, Identified,
     Render, SizeConstraint, ThemeBinding, Themed, UiAction, UiRawEvent, WidgetNode,
@@ -304,7 +304,10 @@ impl<Id: Clone + Eq + Hash + 'static> HorizontalLine<Id> {
             .preferred
             .width
             .min(remaining_after_start);
-        let center_width = area.width.saturating_sub(start_width).saturating_sub(end_width);
+        let center_width = area
+            .width
+            .saturating_sub(start_width)
+            .saturating_sub(end_width);
 
         let start_area = Rect::new(area.x, area.y, start_width, area.height);
         let center_area = Rect::new(
@@ -314,9 +317,7 @@ impl<Id: Clone + Eq + Hash + 'static> HorizontalLine<Id> {
             area.height,
         );
         let end_area = Rect::new(
-            area.x
-                .saturating_add(area.width)
-                .saturating_sub(end_width),
+            area.x.saturating_add(area.width).saturating_sub(end_width),
             area.y,
             end_width,
             area.height,
@@ -336,9 +337,7 @@ impl<Id: Clone + Eq + Hash + 'static> HorizontalLine<Id> {
             let layout_items: Vec<LayoutItem<Id>> =
                 region_items.iter().map(|(_, item)| item.clone()).collect();
             for (child_id, child_area) in layout.child_areas(region_area, &layout_items) {
-                if let Some((index, _)) = region_items
-                    .iter()
-                    .find(|(_, item)| item.id == child_id)
+                if let Some((index, _)) = region_items.iter().find(|(_, item)| item.id == child_id)
                 {
                     areas.push((*index, child_area));
                 }
@@ -378,14 +377,20 @@ impl<Id: Clone + Eq + Hash + 'static> HorizontalLine<Id> {
         if self.focused {
             self.active_child = self
                 .active_child
-                .filter(|index| self.children.get(*index).is_some_and(|child| child.widget.can_focus()))
+                .filter(|index| {
+                    self.children
+                        .get(*index)
+                        .is_some_and(|child| child.widget.can_focus())
+                })
                 .or_else(|| self.first_focusable_child_index());
         } else {
             self.active_child = None;
         }
 
         for (index, child) in self.children.iter_mut().enumerate() {
-            child.widget.set_focused(self.focused && self.active_child == Some(index));
+            child
+                .widget
+                .set_focused(self.focused && self.active_child == Some(index));
         }
     }
 
@@ -438,7 +443,9 @@ impl<Id: Clone + Eq + Hash + 'static> HorizontalLine<Id> {
                 self.active_child = Some(index);
                 self.sync_child_focus();
             }
-            return self.children[index].widget.handle_event(child_area, event, bus);
+            return self.children[index]
+                .widget
+                .handle_event(child_area, event, bus);
         }
 
         EventResult::Bubble
@@ -535,11 +542,13 @@ impl<Id: Clone + Eq + Hash + 'static> HandleEvent for HorizontalLine<Id> {
             return true;
         }
 
-        self.child_areas(area).into_iter().any(|(index, child_area)| {
-            self.children[index]
-                .widget
-                .handles_pointer(child_area, column, row)
-        })
+        self.child_areas(area)
+            .into_iter()
+            .any(|(index, child_area)| {
+                self.children[index]
+                    .widget
+                    .handles_pointer(child_area, column, row)
+            })
     }
 
     fn handle_event(
@@ -565,7 +574,10 @@ impl<Id: Clone + Eq + Hash + 'static> HandleEvent for HorizontalLine<Id> {
                 self.route_pointer_event(area, event, column, row, bus)
             }
             UiRawEvent::MoveDown => {
-                if let Some(next) = self.active_child.and_then(|index| self.next_focusable_child_index(index)) {
+                if let Some(next) = self
+                    .active_child
+                    .and_then(|index| self.next_focusable_child_index(index))
+                {
                     self.active_child = Some(next);
                     self.sync_child_focus();
                     self.children[next].widget.focus_first();
@@ -575,7 +587,10 @@ impl<Id: Clone + Eq + Hash + 'static> HandleEvent for HorizontalLine<Id> {
                 }
             }
             UiRawEvent::MoveUp => {
-                if let Some(prev) = self.active_child.and_then(|index| self.prev_focusable_child_index(index)) {
+                if let Some(prev) = self
+                    .active_child
+                    .and_then(|index| self.prev_focusable_child_index(index))
+                {
                     self.active_child = Some(prev);
                     self.sync_child_focus();
                     self.children[prev].widget.focus_last();
@@ -591,7 +606,9 @@ impl<Id: Clone + Eq + Hash + 'static> HandleEvent for HorizontalLine<Id> {
                 let Some(child_area) = self.child_area(area, index) else {
                     return EventResult::Bubble;
                 };
-                self.children[index].widget.handle_event(child_area, event, bus)
+                self.children[index]
+                    .widget
+                    .handle_event(child_area, event, bus)
             }
         }
     }
@@ -640,12 +657,7 @@ impl<Id: Clone + Eq + Hash + 'static> Render for HorizontalLine<Id> {
         if inner.width == 0 || inner.height == 0 {
             return;
         }
-        let line_area = Rect::new(
-            inner.x,
-            self.line_y(inner),
-            inner.width,
-            1,
-        );
+        let line_area = Rect::new(inner.x, self.line_y(inner), inner.width, 1);
         if self.children.is_empty() {
             self.fill_background(frame.buffer_mut(), inner, &theme);
             self.draw_legacy_line(frame.buffer_mut(), line_area, &theme);
@@ -681,36 +693,36 @@ impl<Id: Clone + Eq + Hash + 'static> Component for HorizontalLine<Id> {
                 .map(|title| screen_width(title).min(u16::MAX as usize) as u16 + 2)
                 .unwrap_or(1)
         } else {
-                let start = Self::region_layout(HorizontalLineRegion::Start)
-                    .content_size_hint(
-                        &self
-                            .child_items(HorizontalLineRegion::Start)
-                            .into_iter()
-                            .map(|(_, item)| item)
-                            .collect::<Vec<_>>(),
-                    )
-                    .preferred
-                    .width;
-                let center = Self::region_layout(HorizontalLineRegion::Center)
-                    .content_size_hint(
-                        &self
-                            .child_items(HorizontalLineRegion::Center)
-                            .into_iter()
-                            .map(|(_, item)| item)
-                            .collect::<Vec<_>>(),
-                    )
-                    .preferred
-                    .width;
-                let end = Self::region_layout(HorizontalLineRegion::End)
-                    .content_size_hint(
-                        &self
-                            .child_items(HorizontalLineRegion::End)
-                            .into_iter()
-                            .map(|(_, item)| item)
-                            .collect::<Vec<_>>(),
-                    )
-                    .preferred
-                    .width;
+            let start = Self::region_layout(HorizontalLineRegion::Start)
+                .content_size_hint(
+                    &self
+                        .child_items(HorizontalLineRegion::Start)
+                        .into_iter()
+                        .map(|(_, item)| item)
+                        .collect::<Vec<_>>(),
+                )
+                .preferred
+                .width;
+            let center = Self::region_layout(HorizontalLineRegion::Center)
+                .content_size_hint(
+                    &self
+                        .child_items(HorizontalLineRegion::Center)
+                        .into_iter()
+                        .map(|(_, item)| item)
+                        .collect::<Vec<_>>(),
+                )
+                .preferred
+                .width;
+            let end = Self::region_layout(HorizontalLineRegion::End)
+                .content_size_hint(
+                    &self
+                        .child_items(HorizontalLineRegion::End)
+                        .into_iter()
+                        .map(|(_, item)| item)
+                        .collect::<Vec<_>>(),
+                )
+                .preferred
+                .width;
             start.saturating_add(center).saturating_add(end).max(1)
         };
         let preferred = self.size_constraint.apply_to(ComponentSize::new(

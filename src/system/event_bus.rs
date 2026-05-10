@@ -17,4 +17,8 @@ impl EventBus {
     pub fn drain(&mut self) -> Vec<UiAction> {
         std::mem::take(&mut self.queue)
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
 }

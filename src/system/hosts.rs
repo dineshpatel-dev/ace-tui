@@ -53,10 +53,12 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Alter
     pub fn run_event_loop(mut self, poll_timeout: Duration) -> io::Result<()> {
         self.app.set_focused(true);
         let mut session = HostSession::new_alternate(self.app)?;
+        session.draw()?;
         loop {
-            session.draw()?;
-            if matches!(session.poll_and_handle(poll_timeout)?, AppEventResult::Quit) {
-                break;
+            match session.poll_and_handle(poll_timeout)? {
+                AppEventResult::Quit => break,
+                AppEventResult::Continue => session.draw()?,
+                AppEventResult::NoRedraw => {}
             }
         }
         Ok(())
@@ -74,10 +76,12 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Snaps
     pub fn run_event_loop(mut self, poll_timeout: Duration) -> io::Result<()> {
         self.app.set_focused(true);
         let mut session = HostSession::new_snapshot(self.app)?;
+        session.draw()?;
         loop {
-            session.draw()?;
-            if matches!(session.poll_and_handle(poll_timeout)?, AppEventResult::Quit) {
-                break;
+            match session.poll_and_handle(poll_timeout)? {
+                AppEventResult::Quit => break,
+                AppEventResult::Continue => session.draw()?,
+                AppEventResult::NoRedraw => {}
             }
         }
         Ok(())
@@ -95,10 +99,12 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Inlin
     pub fn run_event_loop(mut self, poll_timeout: Duration) -> io::Result<()> {
         self.app.set_focused(true);
         let mut session = HostSession::new_inline(self.app, self.viewport_height)?;
+        session.draw()?;
         loop {
-            session.draw()?;
-            if matches!(session.poll_and_handle(poll_timeout)?, AppEventResult::Quit) {
-                break;
+            match session.poll_and_handle(poll_timeout)? {
+                AppEventResult::Quit => break,
+                AppEventResult::Continue => session.draw()?,
+                AppEventResult::NoRedraw => {}
             }
         }
         Ok(())
@@ -181,7 +187,11 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> HostS
             // Placing the cursor on `y + height - 1` (last row, always in-bounds) keeps both
             // values equal and makes lines_after_cursor = height-(height-1)-1 = 0, so
             // compute_inline_size never scrolls the terminal on resize.
-            let last_row = self.last_area.y.saturating_add(self.last_area.height).saturating_sub(1);
+            let last_row = self
+                .last_area
+                .y
+                .saturating_add(self.last_area.height)
+                .saturating_sub(1);
             self.terminal.set_cursor_position((0, last_row))?;
             self.terminal.hide_cursor()?;
         }
@@ -209,7 +219,11 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> HostS
     }
 
     fn clear_inline_viewport(&mut self) {
-        let last_row = self.last_area.y.saturating_add(self.last_area.height).saturating_sub(1);
+        let last_row = self
+            .last_area
+            .y
+            .saturating_add(self.last_area.height)
+            .saturating_sub(1);
 
         // When the terminal shrinks, last_row may now be beyond the new terminal height.
         // Issuing MoveTo on an out-of-bounds row on Windows ConHost causes a terminal
@@ -220,7 +234,11 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> HostS
 
         let backend = self.terminal.backend_mut();
         for row in self.last_area.y..=safe_last {
-            let _ = execute!(backend, cursor::MoveTo(0, row), Clear(ClearType::CurrentLine));
+            let _ = execute!(
+                backend,
+                cursor::MoveTo(0, row),
+                Clear(ClearType::CurrentLine)
+            );
         }
         // Restore cursor to safe_last.
         // last_known_cursor_pos is still `last_row` (set by the previous draw()), so
@@ -232,7 +250,9 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> HostS
     }
 }
 
-impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Drop for HostSession<Id, C> {
+impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Drop
+    for HostSession<Id, C>
+{
     fn drop(&mut self) {
         // Capture the snapshot before touching the terminal so the buffer is
         // still valid (alternate screen still active, raw mode still on).

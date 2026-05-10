@@ -1,24 +1,25 @@
 use std::hash::Hash;
 
+use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Style};
-use ratatui::text::{Line, Span};
 use ratatui::symbols::border;
-use ratatui::Frame;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::widgets::{Block, BorderType as RatatuiBorderType, Borders, Widget as RatatuiWidget};
 
 use crate::layouts::{BorderRowLayout, Layout, LayoutItem};
 use crate::text::screen_width;
-use crate::themes::{Theme, THEME_BORDER_TYPE};
-use crate::traits::{ComponentContext, ComponentSize, HorizontalGradient, SizeHint, Widget, WidgetNode};
+use crate::themes::{THEME_BORDER_TYPE, Theme};
 use crate::themes::{
-    ThemeValue, THEME_DATAENTRY_BACKGROUND,
-    THEME_NORMAL, THEME_PANE_TITLE, THEME_PANE_TITLEBAR, THEME_PANE_TITLEBAR_FOCUS,
-    THEME_PANE_TITLEBAR_GRADIENT_END, THEME_PANE_TITLEBAR_GRADIENT_START,
-    THEME_PANE_TITLEBAR_FOCUS_GRADIENT_END, THEME_PANE_TITLEBAR_FOCUS_GRADIENT_START,
-    THEME_PANE_TITLE_FOCUS,
+    THEME_DATAENTRY_BACKGROUND, THEME_NORMAL, THEME_PANE_TITLE, THEME_PANE_TITLE_FOCUS,
+    THEME_PANE_TITLEBAR, THEME_PANE_TITLEBAR_FOCUS, THEME_PANE_TITLEBAR_FOCUS_GRADIENT_END,
+    THEME_PANE_TITLEBAR_FOCUS_GRADIENT_START, THEME_PANE_TITLEBAR_GRADIENT_END,
+    THEME_PANE_TITLEBAR_GRADIENT_START, ThemeValue,
+};
+use crate::traits::{
+    ComponentContext, ComponentSize, HorizontalGradient, SizeHint, Widget, WidgetNode,
 };
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -301,9 +302,8 @@ impl BorderStyle {
 
     pub fn with_theme_keys(mut self, theme: &Theme, keys: &[&str]) -> Self {
         if !self.border_type_override {
-            self.border_type = BorderType::from_theme_value(
-                &theme.text_from_keys_or_default(keys, "rounded"),
-            );
+            self.border_type =
+                BorderType::from_theme_value(&theme.text_from_keys_or_default(keys, "rounded"));
         }
         self
     }
@@ -567,7 +567,8 @@ impl<Id: Clone + Eq + Hash + 'static> BorderBand<Id> {
         if self.children.is_empty() {
             return ComponentSize::default();
         }
-        self.layout.preferred_size(&child_items_with_usize(&self.children))
+        self.layout
+            .preferred_size(&child_items_with_usize(&self.children))
     }
 
     fn child_areas(&self, area: Rect) -> Vec<(usize, Rect)> {
@@ -712,7 +713,8 @@ impl<Id: Clone + Eq + Hash + 'static> ComponentBorder<Id> {
     }
 
     pub fn child_by_id(&self, id: &Id) -> Option<&dyn Widget> {
-        self.top_child_by_id(id).or_else(|| self.bottom_child_by_id(id))
+        self.top_child_by_id(id)
+            .or_else(|| self.bottom_child_by_id(id))
     }
 
     pub fn child_by_id_mut(&mut self, id: &Id) -> Option<&mut dyn Widget> {
@@ -752,7 +754,9 @@ impl<Id: Clone + Eq + Hash + 'static> ComponentBorder<Id> {
                     acc.height.max(size.height),
                 )
             });
-        self.top_band.layout.preferred_size(&self.top_band_layout_items())
+        self.top_band
+            .layout
+            .preferred_size(&self.top_band_layout_items())
     }
 
     pub fn bottom_preferred_size(&self) -> ComponentSize {
@@ -818,7 +822,11 @@ impl<Id: Clone + Eq + Hash + 'static> ComponentBorder<Id> {
 
         let top = self.top_preferred_size().height;
         let bottom = self.bottom_preferred_size().height;
-        let top_extra = if visual.has_border() { top.saturating_sub(1) } else { top };
+        let top_extra = if visual.has_border() {
+            top.saturating_sub(1)
+        } else {
+            top
+        };
         let bottom_extra = if visual.has_border() {
             bottom.saturating_sub(1)
         } else {
@@ -836,8 +844,7 @@ impl<Id: Clone + Eq + Hash + 'static> ComponentBorder<Id> {
     }
 
     pub fn top_child_areas(&self, area: Rect) -> Vec<(usize, Rect)> {
-        self
-            .top_band
+        self.top_band
             .layout
             .child_areas(area, &self.top_band_layout_items())
             .into_iter()
@@ -897,7 +904,9 @@ impl<Id: Clone + Eq + Hash + 'static> ComponentBorder<Id> {
         let band_ctx = self.band_child_context(ctx, theme, focused, visual, area);
         for (index, child_area) in self.bottom_band.child_areas(area) {
             if let Some(child) = self.bottom_band.children.get(index) {
-                child.widget.render_with_context(frame, child_area, &band_ctx);
+                child
+                    .widget
+                    .render_with_context(frame, child_area, &band_ctx);
             }
         }
     }
@@ -980,21 +989,17 @@ impl<Id: Clone + Eq + Hash + 'static> ComponentBorder<Id> {
                 };
                 for y in area.y..area.y.saturating_add(area.height) {
                     for (offset, x) in (area.x..area.x.saturating_add(area.width)).enumerate() {
-                        let mut style = Style::default()
-                            .fg(titlebar.fg)
-                            .bg(titlebar.bg);
+                        let mut style = Style::default().fg(titlebar.fg).bg(titlebar.bg);
                         let fg_gradient = if focused {
-                            visual.inset_focus_fg_gradient().or_else(|| visual.inset_fg_gradient())
+                            visual
+                                .inset_focus_fg_gradient()
+                                .or_else(|| visual.inset_fg_gradient())
                         } else {
                             visual.inset_fg_gradient()
                         };
                         if let Some((start, end)) = fg_gradient {
-                            style = style.fg(interpolate_color(
-                                start,
-                                end,
-                                offset as u16,
-                                area.width,
-                            ));
+                            style =
+                                style.fg(interpolate_color(start, end, offset as u16, area.width));
                         }
                         let bg_gradient = if focused {
                             visual
@@ -1005,12 +1010,8 @@ impl<Id: Clone + Eq + Hash + 'static> ComponentBorder<Id> {
                             visual.inset_bg_gradient().or(theme_fg_gradient)
                         };
                         if let Some((start, end)) = bg_gradient {
-                            style = style.bg(interpolate_color(
-                                start,
-                                end,
-                                offset as u16,
-                                area.width,
-                            ));
+                            style =
+                                style.bg(interpolate_color(start, end, offset as u16, area.width));
                         }
                         if let Some(cell) = buf.cell_mut((x, y)) {
                             cell.set_symbol(" ");
@@ -1101,7 +1102,10 @@ fn child_items_with_usize<Id: Clone + Eq + Hash + 'static>(
 }
 
 fn resolve_gradient(theme: &Theme, start_key: &str, end_key: &str) -> Option<(Color, Color)> {
-    Some((theme.resolve_color(start_key)?, theme.resolve_color(end_key)?))
+    Some((
+        theme.resolve_color(start_key)?,
+        theme.resolve_color(end_key)?,
+    ))
 }
 
 fn interpolate_color(start: Color, end: Color, index: u16, width: u16) -> Color {
@@ -1111,11 +1115,7 @@ fn interpolate_color(start: Color, end: Color, index: u16, width: u16) -> Color 
     let (sr, sg, sb) = color_to_rgb(start);
     let (er, eg, eb) = color_to_rgb(end);
     let t = index as f32 / (width.saturating_sub(1)) as f32;
-    Color::Rgb(
-        lerp_u8(sr, er, t),
-        lerp_u8(sg, eg, t),
-        lerp_u8(sb, eb, t),
-    )
+    Color::Rgb(lerp_u8(sr, er, t), lerp_u8(sg, eg, t), lerp_u8(sb, eb, t))
 }
 
 fn lerp_u8(start: u8, end: u8, t: f32) -> u8 {

@@ -1,14 +1,14 @@
 use std::hash::Hash;
 
+use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
-use ratatui::Frame;
 
 use crate::components::border::{
     BorderPreset, BorderPropagation, BorderStyle, BorderType, ControlChrome,
 };
-use crate::themes::{Theme, THEME_NORMAL};
+use crate::themes::{THEME_NORMAL, Theme};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent, Identified,
     Render, SizeConstraint, ThemeBinding, Themed, UiRawEvent,

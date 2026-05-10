@@ -3,26 +3,25 @@ use std::cell::RefCell;
 use std::hash::Hash;
 use std::rc::Rc;
 
+use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::widgets::{Paragraph, Widget};
-use ratatui::Frame;
 
-use crate::components::border::{
-    BorderPropagation, BorderStyle, BorderType, ControlChrome,
-};
+use crate::components::border::{BorderPropagation, BorderStyle, BorderType, ControlChrome};
+use crate::components::padding::{Padding, inset_rect};
 use crate::components::scroll_pane::{
-    build_scroll_action, build_scroll_action_step, compute_scrollbar_rects, drag_scroll_to_offset, draw_scroll_pane,
-    scroll_action_offset, scroll_arrow_hit, scroll_corner_hit, scroll_track_hit, start_scroll_drag,
     ScrollActionKind, ScrollArrowHit, ScrollDragState, ScrollPaneState, ScrollTrackHit,
+    build_scroll_action, build_scroll_action_step, compute_scrollbar_rects, drag_scroll_to_offset,
+    draw_scroll_pane, scroll_action_offset, scroll_arrow_hit, scroll_corner_hit, scroll_track_hit,
+    start_scroll_drag,
 };
-use crate::components::padding::{inset_rect, Padding};
 use crate::system::{EventBus, Id as CoreId, TooltipTarget};
-use crate::themes::{
-    Theme, THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_TYPE, THEME_NORMAL,
-    THEME_PRIMARY, THEME_SECONDARY,
-};
 use crate::text::screen_width;
+use crate::themes::{
+    THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_TYPE, THEME_NORMAL, THEME_PRIMARY,
+    THEME_SECONDARY, Theme,
+};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentValue, ComponentVisuals, EventResult,
     Focusable, GetValue, HandleEvent, Identified, Render, RenderBuffer, SetValue, SizeConstraint,
@@ -35,7 +34,10 @@ impl<T: Component + Focusable + HandleEvent + RenderBuffer> ListItemComponent fo
 
 #[derive(Clone, Debug)]
 pub enum SelectionRender {
-    Marker { selected: String, unselected: String },
+    Marker {
+        selected: String,
+        unselected: String,
+    },
     HighlightRow,
 }
 
@@ -106,7 +108,10 @@ impl<Id: Clone + Eq + Hash + 'static> ListView<Id> {
             },
             visuals: {
                 let mut visuals = ComponentVisuals::default();
-                visuals.set_style(VIS_SELECTED_STYLE, Style::default().fg(Color::Black).bg(Color::LightGreen));
+                visuals.set_style(
+                    VIS_SELECTED_STYLE,
+                    Style::default().fg(Color::Black).bg(Color::LightGreen),
+                );
                 visuals.set_style(VIS_HOVERED_STYLE, Style::default().bg(Color::Indexed(18)));
                 visuals
             },
@@ -117,7 +122,10 @@ impl<Id: Clone + Eq + Hash + 'static> ListView<Id> {
             scroll_drag: None,
             theme_binding: ThemeBinding::default(),
             border_type_override: false,
-            metrics_cache: RefCell::new(ListMetricsCache { dirty: true, ..ListMetricsCache::default() }),
+            metrics_cache: RefCell::new(ListMetricsCache {
+                dirty: true,
+                ..ListMetricsCache::default()
+            }),
         }
     }
 
@@ -206,7 +214,12 @@ impl<Id: Clone + Eq + Hash + 'static> ListView<Id> {
         self.state.selected
     }
 
-    pub fn tooltip_at(&self, area: ratatui::layout::Rect, column: u16, row: u16) -> Option<TooltipTarget<Id>> {
+    pub fn tooltip_at(
+        &self,
+        area: ratatui::layout::Rect,
+        column: u16,
+        row: u16,
+    ) -> Option<TooltipTarget<Id>> {
         let border = self.chrome.visual().clone();
         let metrics = self.metrics();
         let index = list_row_index_from_point(area, &self.state, &border, &metrics, column, row)?;
@@ -330,78 +343,85 @@ fn draw_list_view(
         let _ = border.render(frame, outer);
     }
 
-    draw_scroll_pane(frame, content, &pane, |frame, content_area, (start, end), x_range| {
-        let x_width = x_range.1.saturating_sub(x_range.0);
-        let mut cursor_y = content_area.y;
-        for (index, entry) in state.rows.iter().enumerate() {
-            let entry_start = visual_row_start(metrics, index);
-            let entry_height = metrics.entry_heights[index];
-            let entry_end = entry_start.saturating_add(entry_height);
-            if entry_end <= start || entry_start >= end {
-                continue;
-            }
-
-            let visible_start = entry_start.max(start);
-            let visible_end = entry_end.min(end);
-            let visible_height = visible_end.saturating_sub(visible_start) as u16;
-            let entry_area = ratatui::layout::Rect::new(
-                content_area.x,
-                cursor_y,
-                content_area.width,
-                visible_height,
-            );
-            let is_selected = Some(index) == state.selected;
-            if is_selected && matches!(state.selection_render, SelectionRender::HighlightRow) {
-                frame.render_widget(
-                    Paragraph::new("").style(visuals.style(VIS_SELECTED_STYLE).unwrap_or_default()),
-                    entry_area,
-                );
-            } else if state.hovered_row == Some(index) {
-                frame.render_widget(
-                    Paragraph::new("").style(visuals.style(VIS_HOVERED_STYLE).unwrap_or_default()),
-                    entry_area,
-                );
-            }
-
-            let marker = marker_for(&state.selection_render, is_selected);
-            let marker_area = ratatui::layout::Rect::new(
-                entry_area.x,
-                entry_area.y,
-                marker_width.min(entry_area.width as usize) as u16,
-                entry_area.height,
-            );
-            let body_area = ratatui::layout::Rect::new(
-                entry_area.x.saturating_add(marker_area.width),
-                entry_area.y,
-                entry_area.width.saturating_sub(marker_area.width),
-                entry_area.height,
-            );
-
-            if marker_area.width > 0 {
-                frame.render_widget(Paragraph::new(marker.clone()), marker_area);
-            }
-
-            match entry {
-                ListEntry::Text(row) => {
-                    let visible = slice_display(row, x_range.0, x_width);
-                    frame.render_widget(Paragraph::new(visible), body_area);
+    draw_scroll_pane(
+        frame,
+        content,
+        &pane,
+        |frame, content_area, (start, end), x_range| {
+            let x_width = x_range.1.saturating_sub(x_range.0);
+            let mut cursor_y = content_area.y;
+            for (index, entry) in state.rows.iter().enumerate() {
+                let entry_start = visual_row_start(metrics, index);
+                let entry_height = metrics.entry_heights[index];
+                let entry_end = entry_start.saturating_add(entry_height);
+                if entry_end <= start || entry_start >= end {
+                    continue;
                 }
-                ListEntry::Component(component) => {
-                    render_component_entry_row(
-                        frame.buffer_mut(),
+
+                let visible_start = entry_start.max(start);
+                let visible_end = entry_end.min(end);
+                let visible_height = visible_end.saturating_sub(visible_start) as u16;
+                let entry_area = ratatui::layout::Rect::new(
+                    content_area.x,
+                    cursor_y,
+                    content_area.width,
+                    visible_height,
+                );
+                let is_selected = Some(index) == state.selected;
+                if is_selected && matches!(state.selection_render, SelectionRender::HighlightRow) {
+                    frame.render_widget(
+                        Paragraph::new("")
+                            .style(visuals.style(VIS_SELECTED_STYLE).unwrap_or_default()),
                         entry_area,
-                        marker_area,
-                        body_area,
-                        component,
-                        marker.as_str(),
-                        x_range,
+                    );
+                } else if state.hovered_row == Some(index) {
+                    frame.render_widget(
+                        Paragraph::new("")
+                            .style(visuals.style(VIS_HOVERED_STYLE).unwrap_or_default()),
+                        entry_area,
                     );
                 }
-            }
 
-            cursor_y = cursor_y.saturating_add(visible_height);
-        }
-    });
+                let marker = marker_for(&state.selection_render, is_selected);
+                let marker_area = ratatui::layout::Rect::new(
+                    entry_area.x,
+                    entry_area.y,
+                    marker_width.min(entry_area.width as usize) as u16,
+                    entry_area.height,
+                );
+                let body_area = ratatui::layout::Rect::new(
+                    entry_area.x.saturating_add(marker_area.width),
+                    entry_area.y,
+                    entry_area.width.saturating_sub(marker_area.width),
+                    entry_area.height,
+                );
+
+                if marker_area.width > 0 {
+                    frame.render_widget(Paragraph::new(marker.clone()), marker_area);
+                }
+
+                match entry {
+                    ListEntry::Text(row) => {
+                        let visible = slice_display(row, x_range.0, x_width);
+                        frame.render_widget(Paragraph::new(visible), body_area);
+                    }
+                    ListEntry::Component(component) => {
+                        render_component_entry_row(
+                            frame.buffer_mut(),
+                            entry_area,
+                            marker_area,
+                            body_area,
+                            component,
+                            marker.as_str(),
+                            x_range,
+                        );
+                    }
+                }
+
+                cursor_y = cursor_y.saturating_add(visible_height);
+            }
+        },
+    );
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Identified<Id> for ListView<Id> {
@@ -481,7 +501,12 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
                 let marker_width = marker_width(&self.state.selection_render);
                 let metrics = self.metrics();
                 let pane = list_scroll_pane_state(&self.state, &metrics, marker_width);
-                bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Up, 3));
+                bus.publish(build_scroll_action_step(
+                    &self.id,
+                    &pane,
+                    ScrollActionKind::Up,
+                    3,
+                ));
                 self.state.scroll = self.state.scroll.saturating_sub(3);
                 EventResult::Handled
             }
@@ -489,7 +514,12 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
                 let marker_width = marker_width(&self.state.selection_render);
                 let metrics = self.metrics();
                 let pane = list_scroll_pane_state(&self.state, &metrics, marker_width);
-                bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Down, 3));
+                bus.publish(build_scroll_action_step(
+                    &self.id,
+                    &pane,
+                    ScrollActionKind::Down,
+                    3,
+                ));
                 self.state.scroll = self.state.scroll.saturating_add(3);
                 EventResult::Handled
             }
@@ -497,7 +527,12 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
                 let marker_width = marker_width(&self.state.selection_render);
                 let metrics = self.metrics();
                 let pane = list_scroll_pane_state(&self.state, &metrics, marker_width);
-                bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Left, 3));
+                bus.publish(build_scroll_action_step(
+                    &self.id,
+                    &pane,
+                    ScrollActionKind::Left,
+                    3,
+                ));
                 self.state.x_scroll = self.state.x_scroll.saturating_sub(3);
                 EventResult::Handled
             }
@@ -505,7 +540,12 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
                 let marker_width = marker_width(&self.state.selection_render);
                 let metrics = self.metrics();
                 let pane = list_scroll_pane_state(&self.state, &metrics, marker_width);
-                bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Right, 3));
+                bus.publish(build_scroll_action_step(
+                    &self.id,
+                    &pane,
+                    ScrollActionKind::Right,
+                    3,
+                ));
                 self.state.x_scroll = self.state.x_scroll.saturating_add(3);
                 EventResult::Handled
             }
@@ -518,7 +558,11 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
                         .with_window_size(content.height as usize, content.width as usize);
                     if scroll_corner_hit(content, &pane, column, row) {
                         bus.publish(build_scroll_action(&self.id, &pane, ScrollActionKind::Down));
-                        bus.publish(build_scroll_action(&self.id, &pane, ScrollActionKind::Right));
+                        bus.publish(build_scroll_action(
+                            &self.id,
+                            &pane,
+                            ScrollActionKind::Right,
+                        ));
                         return EventResult::Handled;
                     }
 
@@ -535,7 +579,9 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
                                 }
                             }),
                         ));
-                        if let Some(offset) = drag_scroll_to_offset(content, &pane, drag, column, row) {
+                        if let Some(offset) =
+                            drag_scroll_to_offset(content, &pane, drag, column, row)
+                        {
                             match drag.target {
                                 crate::components::scroll_pane::ScrollThumbHit::Vertical => {
                                     let mut next = pane.clone();
@@ -543,7 +589,9 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
                                     bus.publish(build_scroll_action(
                                         &self.id,
                                         &next,
-                                        ScrollActionKind::Dragged(crate::traits::ScrollAxis::Vertical),
+                                        ScrollActionKind::Dragged(
+                                            crate::traits::ScrollAxis::Vertical,
+                                        ),
                                     ));
                                     self.state.scroll = offset;
                                 }
@@ -553,7 +601,9 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
                                     bus.publish(build_scroll_action(
                                         &self.id,
                                         &next,
-                                        ScrollActionKind::Dragged(crate::traits::ScrollAxis::Horizontal),
+                                        ScrollActionKind::Dragged(
+                                            crate::traits::ScrollAxis::Horizontal,
+                                        ),
                                     ));
                                     self.state.x_scroll = offset;
                                 }
@@ -629,12 +679,15 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
                     list_row_index_from_point(area, &self.state, &border, &metrics, column, row)
                 {
                     self.set_selected(Some(index), bus);
-                    if let Some(body_area) = entry_body_area(area, &self.state, &border, &metrics, index)
+                    if let Some(body_area) =
+                        entry_body_area(area, &self.state, &border, &metrics, index)
                         && let ListEntry::Component(component) = &self.state.rows[index]
                     {
-                        let child_result = component
-                            .borrow_mut()
-                            .handle_event(body_area, UiRawEvent::MouseDown { column, row }, bus);
+                        let child_result = component.borrow_mut().handle_event(
+                            body_area,
+                            UiRawEvent::MouseDown { column, row },
+                            bus,
+                        );
                         if child_result != EventResult::Bubble {
                             return child_result;
                         }
@@ -737,7 +790,6 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for ListView<Id
         }
         actions
     }
-
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Render for ListView<Id> {
@@ -839,8 +891,7 @@ impl<Id: Clone + Eq + Hash + 'static> Component for ListView<Id> {
                 .saturating_add(self.state.padding.width_overhead())
                 .saturating_add(border.width_overhead())
                 .saturating_add(1),
-            min_height
-                .saturating_add(self.state.padding.height_overhead()),
+            min_height.saturating_add(self.state.padding.height_overhead()),
         ));
         SizeHint::new(min, preferred, None)
     }
@@ -879,7 +930,11 @@ impl<Id: Clone + Eq + Hash + 'static> SetValue for ListView<Id> {
 
 impl<Id: Clone + Eq + Hash + 'static> GetValue for ListView<Id> {
     fn value(&self) -> ComponentValue {
-        match self.state.selected.and_then(|index| self.state.rows.get(index)) {
+        match self
+            .state
+            .selected
+            .and_then(|index| self.state.rows.get(index))
+        {
             Some(ListEntry::Text(text)) => ComponentValue::Text(text.clone()),
             Some(ListEntry::Component(_)) => {
                 ComponentValue::Numeric(self.state.selected.unwrap_or_default() as i64)
@@ -891,9 +946,10 @@ impl<Id: Clone + Eq + Hash + 'static> GetValue for ListView<Id> {
 
 fn marker_width(selection_render: &SelectionRender) -> usize {
     match selection_render {
-        SelectionRender::Marker { selected, unselected } => {
-            screen_width(selected).max(screen_width(unselected))
-        }
+        SelectionRender::Marker {
+            selected,
+            unselected,
+        } => screen_width(selected).max(screen_width(unselected)),
         SelectionRender::HighlightRow => 0,
     }
 }
@@ -906,9 +962,9 @@ impl<Id: Clone + Eq + Hash + 'static> ListView<Id> {
         let primary = theme.fgbg_or_default(THEME_PRIMARY);
         let secondary = theme.fgbg_or_default(THEME_SECONDARY);
         if !self.border_type_override {
-            self.chrome.set_border_type(
-                BorderType::from_theme_value(&theme.text_or_default(THEME_BORDER_TYPE, "rounded")),
-            );
+            self.chrome.set_border_type(BorderType::from_theme_value(
+                &theme.text_or_default(THEME_BORDER_TYPE, "rounded"),
+            ));
         }
         self.chrome.set_visual(
             self.chrome
@@ -921,16 +977,23 @@ impl<Id: Clone + Eq + Hash + 'static> ListView<Id> {
             .set_focused_border_style(Style::default().fg(border_focus.fg));
         self.chrome
             .set_hovered_border_style(Style::default().fg(border_focus.fg));
-        self.visuals
-            .set_style(VIS_SELECTED_STYLE, Style::default().fg(primary.fg).bg(primary.bg));
-        self.visuals
-            .set_style(VIS_HOVERED_STYLE, Style::default().fg(normal.fg).bg(secondary.bg));
+        self.visuals.set_style(
+            VIS_SELECTED_STYLE,
+            Style::default().fg(primary.fg).bg(primary.bg),
+        );
+        self.visuals.set_style(
+            VIS_HOVERED_STYLE,
+            Style::default().fg(normal.fg).bg(secondary.bg),
+        );
     }
 }
 
 fn marker_for(selection_render: &SelectionRender, is_selected: bool) -> String {
     match selection_render {
-        SelectionRender::Marker { selected, unselected } => {
+        SelectionRender::Marker {
+            selected,
+            unselected,
+        } => {
             if is_selected {
                 selected.clone()
             } else {
@@ -1045,7 +1108,9 @@ fn entry_body_area(
     Some(ratatui::layout::Rect::new(
         entry_area.x.saturating_add(marker_w.min(entry_area.width)),
         entry_area.y,
-        entry_area.width.saturating_sub(marker_w.min(entry_area.width)),
+        entry_area
+            .width
+            .saturating_sub(marker_w.min(entry_area.width)),
         entry_area.height,
     ))
 }
@@ -1108,11 +1173,19 @@ fn render_component_entry_row(
         return;
     }
 
-    let logical_width = marker_area.width.saturating_add(component.borrow().size_hint().preferred.width);
-    let mut row_buffer = Buffer::empty(ratatui::layout::Rect::new(0, 0, logical_width, entry_area.height));
+    let logical_width = marker_area
+        .width
+        .saturating_add(component.borrow().size_hint().preferred.width);
+    let mut row_buffer = Buffer::empty(ratatui::layout::Rect::new(
+        0,
+        0,
+        logical_width,
+        entry_area.height,
+    ));
 
     if marker_area.width > 0 {
-        let marker_buf_area = ratatui::layout::Rect::new(0, 0, marker_area.width, marker_area.height);
+        let marker_buf_area =
+            ratatui::layout::Rect::new(0, 0, marker_area.width, marker_area.height);
         Paragraph::new(marker.to_string()).render(marker_buf_area, &mut row_buffer);
     }
 
@@ -1122,7 +1195,9 @@ fn render_component_entry_row(
         logical_width.saturating_sub(marker_area.width),
         body_area.height,
     );
-    component.borrow().render_buffer(body_buf_area, &mut row_buffer);
+    component
+        .borrow()
+        .render_buffer(body_buf_area, &mut row_buffer);
 
     blit_row_slice(target, entry_area, &row_buffer, x_range.0, x_range.1);
 }
@@ -1149,4 +1224,3 @@ fn blit_row_slice(
         }
     }
 }
-

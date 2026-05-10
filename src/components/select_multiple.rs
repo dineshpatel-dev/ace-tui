@@ -2,26 +2,27 @@ use std::collections::HashSet;
 use std::hash::Hash;
 
 use crossterm::event::KeyCode;
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use ratatui::Frame;
 
 use crate::components::border::{
     BorderPropagation, BorderStyle, BorderType, ComponentBorder, ControlChrome,
 };
-use crate::components::padding::{inset_rect, Padding};
+use crate::components::padding::{Padding, inset_rect};
 use crate::components::popup_list::{
-    draw_popup_list, measure_popup_list, point_inside_popup, popup_index_from_point,
-    PopupListRenderInfo, PopupListStyle,
+    PopupListRenderInfo, PopupListStyle, draw_popup_list, measure_popup_list, point_inside_popup,
+    popup_index_from_point,
 };
-use crate::components::select_box::{KeyValueModel, SelectDataModel, SelectRenderInfo, SelectWidthMode};
+use crate::components::select_box::{
+    KeyValueModel, SelectDataModel, SelectRenderInfo, SelectWidthMode,
+};
 use crate::system::{EventBus, Id as CoreId, TooltipBehavior, TooltipTarget};
 use crate::text::{clip_to_width, screen_width};
 use crate::themes::{
-    Theme, THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_TYPE,
- THEME_NORMAL, THEME_PRIMARY,
+    THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_TYPE, THEME_NORMAL, THEME_PRIMARY, Theme,
 };
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentValue, EventResult, Focusable, GetValue,
@@ -151,16 +152,14 @@ impl<Id: Clone + Eq + Hash + 'static> SelectMultiple<Id> {
     }
 
     pub fn with_show_overlay_border(mut self, show_overlay_border: bool) -> Self {
-        self.overlay_border.set_visual(
-            self.overlay_border
-                .visual()
-                .clone()
-                .with_border_type(if show_overlay_border {
+        self.overlay_border
+            .set_visual(self.overlay_border.visual().clone().with_border_type(
+                if show_overlay_border {
                     self.overlay_border.visual().border_type()
                 } else {
                     BorderType::None
-                }),
-        );
+                },
+            ));
         self.overlay_border_override = true;
         self
     }
@@ -181,13 +180,21 @@ impl<Id: Clone + Eq + Hash + 'static> SelectMultiple<Id> {
         }
     }
 
-    pub fn with_overlay_border_type(self, border_type: BorderType, propagation: BorderPropagation) -> Self {
+    pub fn with_overlay_border_type(
+        self,
+        border_type: BorderType,
+        propagation: BorderPropagation,
+    ) -> Self {
         if matches!(propagation, BorderPropagation::OnlyInherited) {
             self
         } else {
             let mut this = self;
-            this.overlay_border
-                .set_visual(this.overlay_border.visual().clone().with_border_type(border_type));
+            this.overlay_border.set_visual(
+                this.overlay_border
+                    .visual()
+                    .clone()
+                    .with_border_type(border_type),
+            );
             this.overlay_border_override = true;
             this
         }
@@ -289,7 +296,7 @@ impl<Id: Clone + Eq + Hash + 'static> SelectMultiple<Id> {
             .max(display_width)
             .max(screen_width(&self.state.placeholder))
             .saturating_add(4))
-            .min(u16::MAX as usize) as u16
+        .min(u16::MAX as usize) as u16
     }
 
     fn render_info(&self, area: Rect, frame_area: Rect) -> SelectRenderInfo {
@@ -444,14 +451,12 @@ impl<Id: Clone + Eq + Hash + 'static> SelectMultiple<Id> {
             .resolve_text("system.checkbox.glyph.default.glyph")
             .unwrap_or_else(|| DEFAULT_UNCHECKED_GLYPH.to_string());
         self.state.check_style = Style::default()
-            .fg(
-                theme.resolve_color("system.checkbox.glyph.default.fg")
-                    .unwrap_or(Color::Gray),
-            )
-            .bg(
-                theme.resolve_color("system.checkbox.glyph.default.bg")
-                    .unwrap_or(Color::Rgb(32, 32, 32)),
-            );
+            .fg(theme
+                .resolve_color("system.checkbox.glyph.default.fg")
+                .unwrap_or(Color::Gray))
+            .bg(theme
+                .resolve_color("system.checkbox.glyph.default.bg")
+                .unwrap_or(Color::Rgb(32, 32, 32)));
     }
 }
 
@@ -527,8 +532,8 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectMulti
                     KeyCode::Down => {
                         if self.state.is_open {
                             if !self.model.items.is_empty() {
-                                self.state.highlighted_index =
-                                    (self.state.highlighted_index + 1).min(self.model.items.len() - 1);
+                                self.state.highlighted_index = (self.state.highlighted_index + 1)
+                                    .min(self.model.items.len() - 1);
                                 self.ensure_visible();
                             }
                             EventResult::Handled
@@ -552,13 +557,8 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectMulti
                 self.hovered = point_inside_multiple(&info, column, row)
                     || point_inside_multiple_dropdown(&info, column, row);
                 if self.state.is_open
-                    && let Some(index) = dropdown_index_from_point(
-                        &info,
-                        &self.state,
-                        &self.model,
-                        column,
-                        row,
-                    )
+                    && let Some(index) =
+                        dropdown_index_from_point(&info, &self.state, &self.model, column, row)
                 {
                     self.state.highlighted_index = index;
                     if let Some(item) = self.model.items.get(index) {
@@ -584,13 +584,8 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectMulti
                     return EventResult::Handled;
                 }
                 if self.state.is_open
-                    && let Some(index) = dropdown_index_from_point(
-                        &info,
-                        &self.state,
-                        &self.model,
-                        column,
-                        row,
-                    )
+                    && let Some(index) =
+                        dropdown_index_from_point(&info, &self.state, &self.model, column, row)
                 {
                     self.state.highlighted_index = index;
                     if let Some(item) = self.model.items.get(index) {
@@ -629,7 +624,8 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectMulti
             }
             UiRawEvent::ScrollDown { .. } => {
                 if self.state.is_open {
-                    self.state.scroll = (self.state.scroll + 1).min(self.model.len().saturating_sub(1));
+                    self.state.scroll =
+                        (self.state.scroll + 1).min(self.model.len().saturating_sub(1));
                     EventResult::Handled
                 } else {
                     EventResult::Bubble
@@ -638,7 +634,6 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for SelectMulti
             _ => EventResult::Bubble,
         }
     }
-
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Render for SelectMultiple<Id> {
@@ -647,9 +642,10 @@ impl<Id: Clone + Eq + Hash + 'static> Render for SelectMultiple<Id> {
         let resolved_theme = resolved.theme_binding.resolve(&ctx.theme);
         resolved.apply_theme_to_self(resolved_theme.clone());
         let mut state = resolved.state.clone();
-        let border = resolved
-            .chrome
-            .resolved_visual(&resolved_theme, resolved.focused, resolved.hovered);
+        let border =
+            resolved
+                .chrome
+                .resolved_visual(&resolved_theme, resolved.focused, resolved.hovered);
         let mut overlay_border = resolved.overlay_border.clone();
         if resolved.focused || resolved.hovered {
             state.text_style = Style::default().fg(Color::LightCyan);
@@ -687,14 +683,23 @@ impl<Id: Clone + Eq + Hash + 'static> Render for SelectMultiple<Id> {
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Component for SelectMultiple<Id> {
-fn size_hint(&self) -> crate::traits::SizeHint {
+    fn size_hint(&self) -> crate::traits::SizeHint {
         crate::traits::SizeHint::fixed({
-        let width = self.state.control_width.unwrap_or(self.desired_width()).max(4);
-        let height = if self.chrome.visual().has_border() { 3 } else { 1 };
-        self.size_constraint.apply_to(ComponentSize::new(width, height))
-    
+            let width = self
+                .state
+                .control_width
+                .unwrap_or(self.desired_width())
+                .max(4);
+            let height = if self.chrome.visual().has_border() {
+                3
+            } else {
+                1
+            };
+            self.size_constraint
+                .apply_to(ComponentSize::new(width, height))
         })
-    }}
+    }
+}
 
 impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> SetValue for SelectMultiple<Id> {
     fn set_value(&mut self, value: ComponentValue) -> bool {
@@ -714,7 +719,10 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> SetValue for SelectMultiple
             .model
             .items
             .iter()
-            .filter(|item| keys.iter().any(|key| key == &item.key || key == &item.value))
+            .filter(|item| {
+                keys.iter()
+                    .any(|key| key == &item.key || key == &item.value)
+            })
             .map(|item| item.key.clone())
             .collect();
 
@@ -803,9 +811,19 @@ pub fn draw_select_multiple(
             .as_ref()
             .map(|value| screen_width(value).saturating_add(1).min(u16::MAX as usize) as u16)
             .unwrap_or(0);
-        let txt_w = info.control_content.width.saturating_sub(reserved_chevron_width) as usize;
+        let txt_w = info
+            .control_content
+            .width
+            .saturating_sub(reserved_chevron_width) as usize;
         let clipped = clip_to_width(&value, txt_w);
-        let mut spans = vec![Span::styled(format!("{}{}", clipped, " ".repeat(txt_w.saturating_sub(screen_width(&clipped)))), state.text_style)];
+        let mut spans = vec![Span::styled(
+            format!(
+                "{}{}",
+                clipped,
+                " ".repeat(txt_w.saturating_sub(screen_width(&clipped)))
+            ),
+            state.text_style,
+        )];
         if let Some(chevron) = chevron {
             spans.push(Span::styled(" ", state.text_style));
             spans.push(Span::styled(chevron, state.chevron_style));
@@ -823,7 +841,7 @@ pub fn draw_select_multiple(
     draw_popup_list(
         frame,
         info.dropdown,
-        control_border.has_border(),
+        false,
         &PopupListStyle {
             border: overlay_border,
         },
@@ -845,16 +863,18 @@ pub fn draw_select_multiple(
             let separator_style = if selected_keys.contains(&item.key) {
                 row_style
             } else if index == state.highlighted_index {
-                state
-                    .highlight_style
-                    .add_modifier(Modifier::DIM)
+                state.highlight_style.add_modifier(Modifier::DIM)
             } else {
                 state.check_style.add_modifier(Modifier::DIM)
             };
             let glyph_width = screen_width(glyph);
             let text_width = row_w.saturating_sub(glyph_width.saturating_add(1));
             let clipped_text = clip_to_width(&item.value, text_width);
-            let padded_text = format!("{}{}", clipped_text, " ".repeat(text_width.saturating_sub(screen_width(&clipped_text))));
+            let padded_text = format!(
+                "{}{}",
+                clipped_text,
+                " ".repeat(text_width.saturating_sub(screen_width(&clipped_text)))
+            );
             let glyph_style = if index == state.highlighted_index {
                 state
                     .check_style
@@ -909,7 +929,11 @@ pub fn measure_select_multiple(
     }
 
     let control_content = if control_border.has_border() {
-        let Some(content) = control_border.clone().with_title(title).content_area(control_outer) else {
+        let Some(content) = control_border
+            .clone()
+            .with_title(title)
+            .content_area(control_outer)
+        else {
             return SelectRenderInfo::default();
         };
         inset_rect(content, state.padding.padding)
@@ -930,7 +954,7 @@ pub fn measure_select_multiple(
     render.dropdown = measure_popup_list(
         control_outer,
         frame_area,
-        control_border.has_border(),
+        false,
         &PopupListStyle {
             border: overlay_border.clone(),
         },
@@ -960,7 +984,10 @@ pub fn point_inside_multiple_dropdown(info: &SelectRenderInfo, x: u16, y: u16) -
 }
 
 fn in_rect(rect: Rect, x: u16, y: u16) -> bool {
-    x >= rect.x && x < rect.x.saturating_add(rect.width) && y >= rect.y && y < rect.y.saturating_add(rect.height)
+    x >= rect.x
+        && x < rect.x.saturating_add(rect.width)
+        && y >= rect.y
+        && y < rect.y.saturating_add(rect.height)
 }
 
 fn terminal_frame_area(fallback: Rect) -> Rect {

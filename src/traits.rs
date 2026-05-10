@@ -1,13 +1,13 @@
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
 
+use crate::system::{EventBus, Id, SharedUiLogger};
+use crate::themes::Theme;
 use crossterm::event::KeyEvent;
+use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::Frame;
-use crate::system::{EventBus, Id, SharedUiLogger};
-use crate::themes::Theme;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ComponentSize {
@@ -34,7 +34,11 @@ impl SizeHint {
         preferred: ComponentSize,
         max: Option<ComponentSize>,
     ) -> Self {
-        Self { min, preferred, max }
+        Self {
+            min,
+            preferred,
+            max,
+        }
     }
 
     pub const fn fixed(size: ComponentSize) -> Self {
@@ -85,7 +89,12 @@ pub struct BoxSet {
 
 impl BoxSet {
     pub fn new(x1: u16, x2: u16, y1: u16, y2: u16) -> Self {
-        Self { top: x1, bottom: x2, left: y1, right: y2 }
+        Self {
+            top: x1,
+            bottom: x2,
+            left: y1,
+            right: y2,
+        }
     }
 
     pub fn get_horizontal_size(&self) -> u16 {
@@ -206,7 +215,12 @@ pub fn paint_horizontal_gradient_background(
                 && x < gradient.area.x.saturating_add(gradient.area.width)
                 && gradient.area.width > 0
             {
-                gradient_color_at(gradient.start, gradient.end, x.saturating_sub(gradient.area.x), gradient.area.width)
+                gradient_color_at(
+                    gradient.start,
+                    gradient.end,
+                    x.saturating_sub(gradient.area.x),
+                    gradient.area.width,
+                )
             } else {
                 fallback
             };
@@ -224,11 +238,7 @@ pub fn gradient_color_at(start: Color, end: Color, index: u16, width: u16) -> Co
     let (sr, sg, sb) = color_to_rgb(start);
     let (er, eg, eb) = color_to_rgb(end);
     let t = index as f32 / (width.saturating_sub(1)) as f32;
-    Color::Rgb(
-        lerp_u8(sr, er, t),
-        lerp_u8(sg, eg, t),
-        lerp_u8(sb, eb, t),
-    )
+    Color::Rgb(lerp_u8(sr, er, t), lerp_u8(sg, eg, t), lerp_u8(sb, eb, t))
 }
 
 fn lerp_u8(start: u8, end: u8, t: f32) -> u8 {
@@ -521,12 +531,12 @@ pub trait GetValue {
 }
 
 pub trait TextProperty {
-    fn set_text(&mut self, text: ComponentValue ) -> bool;
+    fn set_text(&mut self, text: ComponentValue) -> bool;
     fn value(&self) -> ComponentValue;
 }
 
 pub trait TitleProperty {
-    fn set_title(&mut self, text: ComponentValue ) -> bool;
+    fn set_title(&mut self, text: ComponentValue) -> bool;
     fn title(&self) -> ComponentValue;
 }
 
@@ -569,7 +579,13 @@ pub enum UiRawEvent {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EventResult {
+    /// Consumed the event and visual state changed -- redraw needed.
     Handled,
+    /// Consumed the event but visual state did not change -- no redraw needed.
+    HandledClean,
+    /// Did not consume the event, but visual state changed -- redraw needed.
+    Dirty,
+    /// Did not consume the event and nothing changed.
     Bubble,
     Stop,
 }
@@ -582,7 +598,11 @@ pub enum ScrollAxis {
 
 impl EventResult {
     pub fn is_consumed(self) -> bool {
-        !matches!(self, Self::Bubble)
+        matches!(self, Self::Handled | Self::HandledClean | Self::Stop)
+    }
+
+    pub fn is_dirty(self) -> bool {
+        matches!(self, Self::Handled | Self::Dirty)
     }
 }
 
@@ -733,16 +753,30 @@ impl UiActionPayload {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum UiAction {
-    SystemHitTest { id: Id, column: u16, row: u16 },
-    AccordionToggled { id: Id, open: bool },
+    SystemHitTest {
+        id: Id,
+        column: u16,
+        row: u16,
+    },
+    AccordionToggled {
+        id: Id,
+        open: bool,
+    },
     ComponentEvent {
         component: UiComponentType,
         id: Id,
         event: UiComponentEvent,
         payload: UiActionPayload,
     },
-    ColorSelected { id: Id, index: usize, color: Color },
-    GlyphSelected { id: Id, codepoint: usize },
+    ColorSelected {
+        id: Id,
+        index: usize,
+        color: Color,
+    },
+    GlyphSelected {
+        id: Id,
+        codepoint: usize,
+    },
     TableCellSelected {
         id: Id,
         row_id: String,
@@ -767,9 +801,18 @@ pub enum UiAction {
         item_id: String,
         item_label: String,
     },
-    ToggleChanged { id: Id, checked: bool },
-    InputChanged { id: Id, text: String },
-    InputSubmitted { id: Id, text: String },
+    ToggleChanged {
+        id: Id,
+        checked: bool,
+    },
+    InputChanged {
+        id: Id,
+        text: String,
+    },
+    InputSubmitted {
+        id: Id,
+        text: String,
+    },
     ScrollUp {
         id: Id,
         value: usize,
@@ -839,13 +882,38 @@ pub enum UiAction {
         range: usize,
         page_size: usize,
     },
-    ListSelectionChanged { id: Id, selected: Option<usize> },
-    TableSelectionChanged { id: Id, selected_rows: Vec<String> },
-    TableRowToggled { id: Id, row_id: String, expanded: bool },
-    TableSorted { id: Id, column_index: usize, sort_order: SortOrder },
-    TableFiltered { id: Id, column_index: usize, filter_text: String },
-    TreeSelectionChanged { id: Id, selected: Option<String> },
-    TreeNodeToggled { id: Id, node_id: String, expanded: bool },
+    ListSelectionChanged {
+        id: Id,
+        selected: Option<usize>,
+    },
+    TableSelectionChanged {
+        id: Id,
+        selected_rows: Vec<String>,
+    },
+    TableRowToggled {
+        id: Id,
+        row_id: String,
+        expanded: bool,
+    },
+    TableSorted {
+        id: Id,
+        column_index: usize,
+        sort_order: SortOrder,
+    },
+    TableFiltered {
+        id: Id,
+        column_index: usize,
+        filter_text: String,
+    },
+    TreeSelectionChanged {
+        id: Id,
+        selected: Option<String>,
+    },
+    TreeNodeToggled {
+        id: Id,
+        node_id: String,
+        expanded: bool,
+    },
     TooltipRequested {
         id: Id,
         text: String,
@@ -869,7 +937,11 @@ pub enum UiAction {
         duration_ms: Option<u64>,
     },
     /// A navigation menu item was activated (clicked or Enter pressed).
-    NavItemSelected { id: Id, key: String, label: String },
+    NavItemSelected {
+        id: Id,
+        key: String,
+        label: String,
+    },
 }
 
 impl UiAction {
@@ -912,7 +984,6 @@ impl UiAction {
         }
     }
 }
-
 
 /// Implemented by enums that want to be used with [`select_box_enum!`].
 /// Return a static slice of every variant in display order.

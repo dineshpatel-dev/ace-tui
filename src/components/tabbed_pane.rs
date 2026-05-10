@@ -1,14 +1,14 @@
 use std::hash::Hash;
 
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::Frame;
 
 use crate::components::border::{BorderStyle, BorderType};
 use crate::components::stacked_pane::StackedPane;
 use crate::components::tab_band::{TabBand, TabBandStyle};
 use crate::system::{EventBus, Id as CoreId};
-use crate::themes::{Theme, THEME_BORDER, THEME_BORDER_FOCUS};
+use crate::themes::{THEME_BORDER, THEME_BORDER_FOCUS, Theme};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent, Identified,
     Render, SizeConstraint, SizeHint, ThemeBinding, Themed, UiAction, UiComponentEvent,
@@ -33,7 +33,10 @@ pub struct TabFrameBorder {
 
 impl TabFrameBorder {
     pub fn new(border_type: BorderType) -> Self {
-        Self { border_type, style: Style::default() }
+        Self {
+            border_type,
+            style: Style::default(),
+        }
     }
 
     pub fn with_style(mut self, style: Style) -> Self {
@@ -42,7 +45,10 @@ impl TabFrameBorder {
     }
 
     pub fn clone_with_style(&self, style: Style) -> Self {
-        Self { border_type: self.border_type, style }
+        Self {
+            border_type: self.border_type,
+            style,
+        }
     }
 
     pub fn border_type(&self) -> BorderType {
@@ -88,7 +94,12 @@ impl TabFrameBorder {
         for col in 1..w.saturating_sub(1) {
             buf.set_string(area.x + col, area.y + h - 1, horiz, sty);
         }
-        buf.set_string(area.x + w - 1, area.y + h - 1, bt.bottom_right_symbol(), sty);
+        buf.set_string(
+            area.x + w - 1,
+            area.y + h - 1,
+            bt.bottom_right_symbol(),
+            sty,
+        );
     }
 }
 
@@ -97,7 +108,7 @@ impl TabFrameBorder {
 // ---------------------------------------------------------------------------
 pub struct TabbedPane<Id: Clone + Eq + Hash + Into<CoreId> + 'static> {
     pub id: Id,
-    tab_band: TabBand,
+    tab_band: TabBand<CoreId>,
     stack: StackedPane,
     tabs_id: CoreId,
     border: BorderStyle,
@@ -152,8 +163,8 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> TabbedPane<Id> {
     pub fn with_border(mut self, border: BorderStyle) -> Self {
         // If a TabFrameBorder was already injected (Raised style), update its type too.
         if let Some(tfb) = &self.tab_frame_border {
-            self.tab_frame_border = Some(TabFrameBorder::new(border.border_type())
-                .with_style(tfb.style));
+            self.tab_frame_border =
+                Some(TabFrameBorder::new(border.border_type()).with_style(tfb.style));
         }
         self.border = border;
         self
@@ -173,7 +184,13 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> TabbedPane<Id> {
         self
     }
 
-    pub fn add_tab(&mut self, tab_id: Id, name: impl Into<String>, closable: bool, pane: Box<dyn Widget>) {
+    pub fn add_tab(
+        &mut self,
+        tab_id: Id,
+        name: impl Into<String>,
+        closable: bool,
+        pane: Box<dyn Widget>,
+    ) {
         let core_tab: CoreId = tab_id.into();
         self.tab_band.add_tab(core_tab.clone(), name, closable);
         self.stack.push(core_tab, pane);
@@ -252,10 +269,15 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> TabbedPane<Id> {
             return;
         }
         let right_x = inner.x.saturating_add(inner.width); // = area.x + area.width - 1
-        let bt = self.tab_frame_border.as_ref().map(|t| t.border_type())
+        let bt = self
+            .tab_frame_border
+            .as_ref()
+            .map(|t| t.border_type())
             .unwrap_or(BorderType::Rounded);
         let ch = bt.top_right_corner_symbol(); // ╮ for Rounded — separator goes left, border continues down
-        frame.buffer_mut().set_string(right_x, sep_y, ch, border_style);
+        frame
+            .buffer_mut()
+            .set_string(right_x, sep_y, ch, border_style);
     }
 
     fn set_outer_focus(&mut self, focused: bool) {
@@ -305,14 +327,23 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> Component for TabbedPane<Id
         } else {
             (0u16, 0u16)
         };
-        let w = self.size_constraint.width
+        let w = self
+            .size_constraint
+            .width
             .unwrap_or_else(|| stack_hint.min.width.saturating_add(border_extra_w));
-        let h = self.size_constraint.height
-            .unwrap_or_else(|| stack_hint.min.height
+        let h = self.size_constraint.height.unwrap_or_else(|| {
+            stack_hint
+                .min
+                .height
                 .saturating_add(self.band_height())
-                .saturating_add(border_extra_h));
+                .saturating_add(border_extra_h)
+        });
         let size = ComponentSize::new(w.max(10), h.max(4));
-        SizeHint { min: size, preferred: size, max: None }
+        SizeHint {
+            min: size,
+            preferred: size,
+            max: None,
+        }
     }
 }
 
@@ -329,7 +360,8 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> Render for TabbedPane<Id> {
         };
 
         if let Some(tfb) = &self.tab_frame_border {
-            tfb.clone_with_style(Style::default().fg(fg)).render(frame, area);
+            tfb.clone_with_style(Style::default().fg(fg))
+                .render(frame, area);
         } else {
             let resolved = self.border.clone().with_style(Style::default().fg(fg));
             if resolved.has_border() {
@@ -356,18 +388,27 @@ impl<Id: Clone + Eq + Hash + Into<CoreId> + 'static> Render for TabbedPane<Id> {
             if self.tab_band.style == TabBandStyle::Raised {
                 // Draw left │ at the tab row only when the leftmost tab is active,
                 // giving the visual impression of the selected tab's left wall.
-                let first_is_active = self.tab_band.scroll_offset == 0
-                    && self.tab_band.active_index == 0;
+                let first_is_active =
+                    self.tab_band.scroll_offset == 0 && self.tab_band.active_index == 0;
                 if first_is_active {
-                    let bt = self.tab_frame_border.as_ref()
+                    let bt = self
+                        .tab_frame_border
+                        .as_ref()
                         .map(|t| t.border_type())
                         .unwrap_or(BorderType::Rounded);
                     let sty = Style::default().fg(fg);
                     // Tab row: draw left wall of the active tab
-                    frame.buffer_mut().set_string(area.x, area.y, bt.vertical_symbol(), sty);
+                    frame
+                        .buffer_mut()
+                        .set_string(area.x, area.y, bt.vertical_symbol(), sty);
                     // Separator row: overwrite ╭ with │ so the left wall is continuous
                     if area.height > 1 {
-                        frame.buffer_mut().set_string(area.x, area.y + 1, bt.vertical_symbol(), sty);
+                        frame.buffer_mut().set_string(
+                            area.x,
+                            area.y + 1,
+                            bt.vertical_symbol(),
+                            sty,
+                        );
                     }
                 }
             }

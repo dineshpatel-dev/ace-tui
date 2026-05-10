@@ -9,8 +9,8 @@ use ratatui::widgets::{Paragraph, Widget};
 use crate::components::border::{BorderStyle, BorderType};
 use crate::components::padding::inset_rect;
 use crate::themes::{
-    Theme, THEME_TOOLTIP, THEME_TOOLTIP_BORDER, THEME_TOOLTIP_BORDER_TYPE, THEME_TOOLTIP_DELAY_MS,
-    THEME_TOOLTIP_PADDING,
+    THEME_TOOLTIP, THEME_TOOLTIP_BORDER, THEME_TOOLTIP_BORDER_TYPE, THEME_TOOLTIP_DELAY_MS,
+    THEME_TOOLTIP_PADDING, Theme,
 };
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -150,9 +150,12 @@ impl<Id> Default for TooltipManager<Id> {
 }
 
 impl<Id: Clone + Eq> TooltipManager<Id> {
-    pub fn update_hover(&mut self, target: Option<TooltipTarget<Id>>, now: Instant) {
+    /// Update the hover target. Returns `true` if an active (visible) tooltip
+    /// was cleared, meaning the display changed and a redraw is required.
+    pub fn update_hover(&mut self, target: Option<TooltipTarget<Id>>, now: Instant) -> bool {
+        let was_active = self.active.is_some();
         match (&self.pending, target) {
-            (Some(pending), Some(target)) if pending.target == target => {}
+            (Some(pending), Some(target)) if pending.target == target => return false,
             (_, Some(target)) => {
                 self.pending = Some(PendingTooltip {
                     target,
@@ -166,6 +169,7 @@ impl<Id: Clone + Eq> TooltipManager<Id> {
                 self.active = None;
             }
         }
+        was_active && self.active.is_none()
     }
 
     pub fn tick(&mut self, now: Instant, theme: &Theme) -> Option<TooltipTarget<Id>> {
@@ -206,13 +210,17 @@ impl<Id: Clone + Eq> TooltipManager<Id> {
     }
 }
 
-pub fn render_tooltip<Id>(screen: Rect, buf: &mut Buffer, theme: &Theme, tooltip: &ActiveTooltip<Id>) {
+pub fn render_tooltip<Id>(
+    screen: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    tooltip: &ActiveTooltip<Id>,
+) {
     let colors = theme.fgbg_or_default(THEME_TOOLTIP);
     let border_colors = theme.fgbg_or_default(THEME_TOOLTIP_BORDER);
     let padding = theme.padding_or_default(THEME_TOOLTIP_PADDING);
-    let border_type = BorderType::from_theme_value(
-        &theme.text_or_default(THEME_TOOLTIP_BORDER_TYPE, "rounded"),
-    );
+    let border_type =
+        BorderType::from_theme_value(&theme.text_or_default(THEME_TOOLTIP_BORDER_TYPE, "rounded"));
     let border = BorderStyle::new()
         .with_border_type(border_type)
         .with_style(Style::default().fg(border_colors.fg).bg(border_colors.bg));

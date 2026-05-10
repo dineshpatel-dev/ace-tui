@@ -1,5 +1,5 @@
-use ratatui::layout::Rect;
 use ratatui::Frame;
+use ratatui::layout::Rect;
 
 use crate::system::{EventBus, Id as CoreId};
 use crate::themes::Theme;
@@ -42,7 +42,9 @@ impl StackedPane {
     }
 
     pub fn remove(&mut self, id: &CoreId) {
-        let Some(pos) = self.panes.iter().position(|e| &e.id == id) else { return };
+        let Some(pos) = self.panes.iter().position(|e| &e.id == id) else {
+            return;
+        };
         self.panes.remove(pos);
         match self.active_index {
             Some(i) if i >= self.panes.len() && !self.panes.is_empty() => {
@@ -65,15 +67,21 @@ impl StackedPane {
     }
 
     pub fn active_id(&self) -> Option<&CoreId> {
-        self.active_index.and_then(|i| self.panes.get(i)).map(|e| &e.id)
+        self.active_index
+            .and_then(|i| self.panes.get(i))
+            .map(|e| &e.id)
     }
 
     fn active_widget_mut(&mut self) -> Option<&mut Box<dyn Widget>> {
-        self.active_index.and_then(|i| self.panes.get_mut(i)).map(|e| &mut e.widget)
+        self.active_index
+            .and_then(|i| self.panes.get_mut(i))
+            .map(|e| &mut e.widget)
     }
 
     fn active_widget(&self) -> Option<&Box<dyn Widget>> {
-        self.active_index.and_then(|i| self.panes.get(i)).map(|e| &e.widget)
+        self.active_index
+            .and_then(|i| self.panes.get(i))
+            .map(|e| &e.widget)
     }
 }
 
@@ -125,7 +133,11 @@ impl Component for StackedPane {
         let w = self.size_constraint.width.unwrap_or(max_w);
         let h = self.size_constraint.height.unwrap_or(max_h);
         let size = ComponentSize::new(w.max(1), h.max(1));
-        SizeHint { min: size, preferred: size, max: None }
+        SizeHint {
+            min: size,
+            preferred: size,
+            max: None,
+        }
     }
 }
 

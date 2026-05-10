@@ -1,4 +1,4 @@
-﻿use ratatui::buffer::Buffer;
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
 use unicode_width::UnicodeWidthChar;
@@ -29,7 +29,9 @@ pub fn char_screen_width(ch: char) -> u16 {
     if TERMINAL_NARROW_CHARS.contains(&ch) {
         return 1;
     }
-    UnicodeWidthChar::width_cjk(ch).unwrap_or(0).min(u16::MAX as usize) as u16
+    UnicodeWidthChar::width_cjk(ch)
+        .unwrap_or(0)
+        .min(u16::MAX as usize) as u16
 }
 
 pub fn clip_to_width(text: &str, width: usize) -> String {
@@ -79,4 +81,3 @@ pub fn write_styled_line(buf: &mut Buffer, area: Rect, line: &Line<'_>) {
         }
     }
 }
-

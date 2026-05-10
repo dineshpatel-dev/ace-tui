@@ -1,24 +1,24 @@
 use std::hash::Hash;
 
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
-use ratatui::Frame;
 
 use crate::components::border::{BorderStyle, BorderType, ControlChrome};
 use crate::components::scroll_pane::{
-    build_scroll_action, build_scroll_action_step, drag_scroll_to_offset, draw_scroll_pane, scroll_action_offset,
-    new_scroll_hit_flash, render_scroll_hit_flash, scroll_arrow_hit, scroll_corner_hit,
-    scroll_track_hit, start_scroll_drag, ScrollActionKind, ScrollArrowHit, ScrollDragState,
-    ScrollHitFlash, ScrollPaneState, ScrollThumbHit, ScrollTrackHit,
+    ScrollActionKind, ScrollArrowHit, ScrollDragState, ScrollHitFlash, ScrollPaneState,
+    ScrollThumbHit, ScrollTrackHit, build_scroll_action, build_scroll_action_step,
+    drag_scroll_to_offset, draw_scroll_pane, new_scroll_hit_flash, render_scroll_hit_flash,
+    scroll_action_offset, scroll_arrow_hit, scroll_corner_hit, scroll_track_hit, start_scroll_drag,
 };
 use crate::system::EventBus;
 use crate::text::screen_width;
-use crate::themes::{Theme, THEME_BORDER_TYPE};
+use crate::themes::{THEME_BORDER_TYPE, Theme};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent, Identified,
-    Render, ThemeBinding, Themed, UiRawEvent, UiAction,
+    Render, ThemeBinding, Themed, UiAction, UiRawEvent,
 };
 
 #[derive(Clone, Debug)]
@@ -38,7 +38,13 @@ pub struct ScrollView<Id: Clone + Eq + Hash + 'static> {
 }
 
 impl<Id: Clone + Eq + Hash + 'static> ScrollView<Id> {
-    pub fn new(id: Id, title: impl Into<String>, lines: Vec<String>, vertical: bool, horizontal: bool) -> Self {
+    pub fn new(
+        id: Id,
+        title: impl Into<String>,
+        lines: Vec<String>,
+        vertical: bool,
+        horizontal: bool,
+    ) -> Self {
         Self {
             id,
             title: title.into(),
@@ -57,8 +63,12 @@ impl<Id: Clone + Eq + Hash + 'static> ScrollView<Id> {
     }
 
     pub fn with_no_border(mut self) -> Self {
-        self.chrome
-            .set_visual(self.chrome.visual().clone().with_border_type(BorderType::None));
+        self.chrome.set_visual(
+            self.chrome
+                .visual()
+                .clone()
+                .with_border_type(BorderType::None),
+        );
         self
     }
 
@@ -73,7 +83,12 @@ impl<Id: Clone + Eq + Hash + 'static> ScrollView<Id> {
     }
 
     fn scroll_pane_state(&self) -> ScrollPaneState {
-        let total_cols = self.lines.iter().map(|s| screen_width(s)).max().unwrap_or(0);
+        let total_cols = self
+            .lines
+            .iter()
+            .map(|s| screen_width(s))
+            .max()
+            .unwrap_or(0);
         ScrollPaneState {
             offset: self.y_offset,
             total_items: self.lines.len(),
@@ -122,7 +137,10 @@ where
 {
     fn handle_event(&mut self, area: Rect, event: UiRawEvent, bus: &mut EventBus) -> EventResult {
         let border_type = BorderType::from_theme_value(
-            &self.theme_binding.resolve(&Theme::default()).text_or_default(THEME_BORDER_TYPE, "rounded"),
+            &self
+                .theme_binding
+                .resolve(&Theme::default())
+                .text_or_default(THEME_BORDER_TYPE, "rounded"),
         );
         match event {
             UiRawEvent::KeyPress(key) if self.focused => match key.code {
@@ -143,29 +161,53 @@ where
                 }
                 crossterm::event::KeyCode::Right if self.horizontal => {
                     let pane = self.scroll_pane_state();
-                    bus.publish(build_scroll_action(&self.id, &pane, ScrollActionKind::Right));
+                    bus.publish(build_scroll_action(
+                        &self.id,
+                        &pane,
+                        ScrollActionKind::Right,
+                    ));
                     EventResult::Handled
                 }
                 _ => EventResult::Bubble,
             },
             UiRawEvent::ScrollUp { .. } if self.vertical => {
                 let pane = self.scroll_pane_state();
-                bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Up, 3));
+                bus.publish(build_scroll_action_step(
+                    &self.id,
+                    &pane,
+                    ScrollActionKind::Up,
+                    3,
+                ));
                 EventResult::Handled
             }
             UiRawEvent::ScrollDown { .. } if self.vertical => {
                 let pane = self.scroll_pane_state();
-                bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Down, 3));
+                bus.publish(build_scroll_action_step(
+                    &self.id,
+                    &pane,
+                    ScrollActionKind::Down,
+                    3,
+                ));
                 EventResult::Handled
             }
             UiRawEvent::ScrollLeft { .. } if self.horizontal => {
                 let pane = self.scroll_pane_state();
-                bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Left, 3));
+                bus.publish(build_scroll_action_step(
+                    &self.id,
+                    &pane,
+                    ScrollActionKind::Left,
+                    3,
+                ));
                 EventResult::Handled
             }
             UiRawEvent::ScrollRight { .. } if self.horizontal => {
                 let pane = self.scroll_pane_state();
-                bus.publish(build_scroll_action_step(&self.id, &pane, ScrollActionKind::Right, 3));
+                bus.publish(build_scroll_action_step(
+                    &self.id,
+                    &pane,
+                    ScrollActionKind::Right,
+                    3,
+                ));
                 EventResult::Handled
             }
             UiRawEvent::MouseDown { column, row } => {
@@ -178,7 +220,11 @@ where
                 self.scroll_hit_flash = new_scroll_hit_flash(content, &pane, column, row);
                 if scroll_corner_hit(content, &pane, column, row) {
                     bus.publish(build_scroll_action(&self.id, &pane, ScrollActionKind::Down));
-                    bus.publish(build_scroll_action(&self.id, &pane, ScrollActionKind::Right));
+                    bus.publish(build_scroll_action(
+                        &self.id,
+                        &pane,
+                        ScrollActionKind::Right,
+                    ));
                     return EventResult::Handled;
                 }
                 if let Some(drag) = start_scroll_drag(content, &pane, column, row) {
@@ -335,13 +381,15 @@ impl<Id: Clone + Eq + Hash + 'static> Render for ScrollView<Id> {
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Component for ScrollView<Id> {
-fn size_hint(&self) -> crate::traits::SizeHint {
+    fn size_hint(&self) -> crate::traits::SizeHint {
         crate::traits::SizeHint::fixed({
-        let border_type = BorderType::from_theme_value(
-            &self.theme_binding.resolve(&Theme::default()).text_or_default(THEME_BORDER_TYPE, "rounded"),
-        );
-        ComponentSize::new(40, if border_type.has_border() { 8 } else { 6 })
-    
+            let border_type = BorderType::from_theme_value(
+                &self
+                    .theme_binding
+                    .resolve(&Theme::default())
+                    .text_or_default(THEME_BORDER_TYPE, "rounded"),
+            );
+            ComponentSize::new(40, if border_type.has_border() { 8 } else { 6 })
         })
-    }}
-
+    }
+}

@@ -125,13 +125,13 @@ impl FlexLayout {
     pub fn horizontal_start() -> Self {
         Self::HORIZONTAL_START
     }
-    
+
     pub fn horizontal_end() -> Self {
         Self::HORIZONTAL_END
     }
 
     pub fn horizontal_space_between() -> Self {
-        Self::HORIZONTAL_SPACE_BETWEEN   
+        Self::HORIZONTAL_SPACE_BETWEEN
     }
 
     pub fn horizontal_center() -> Self {
@@ -219,11 +219,18 @@ pub fn child_areas<Id: Clone>(
             let widths = resolved_primary_sizes(children, area.width, flex.direction);
             let heights: Vec<u16> = children
                 .iter()
-                .map(|item| resolved_cross_size(item, FlexDirection::Horizontal, area.height, flex.cross))
+                .map(|item| {
+                    resolved_cross_size(item, FlexDirection::Horizontal, area.height, flex.cross)
+                })
                 .collect();
             let total_width = widths.iter().copied().fold(0u16, u16::saturating_add);
-            let (start_offset, gap) =
-                axis_distribution(flex.justify, area.width, total_width, children.len(), flex.gap);
+            let (start_offset, gap) = axis_distribution(
+                flex.justify,
+                area.width,
+                total_width,
+                children.len(),
+                flex.gap,
+            );
             let mut cursor_x = area.x.saturating_add(start_offset);
             let area_end = area.x.saturating_add(area.width);
             for ((child_width, child_height), item) in widths
@@ -258,12 +265,19 @@ pub fn child_areas<Id: Clone>(
         FlexDirection::Vertical => {
             let widths: Vec<u16> = children
                 .iter()
-                .map(|item| resolved_cross_size(item, FlexDirection::Vertical, area.width, flex.cross))
+                .map(|item| {
+                    resolved_cross_size(item, FlexDirection::Vertical, area.width, flex.cross)
+                })
                 .collect();
             let heights = resolved_primary_sizes(children, area.height, flex.direction);
             let total_height = heights.iter().copied().fold(0u16, u16::saturating_add);
-            let (start_offset, gap) =
-                axis_distribution(flex.justify, area.height, total_height, children.len(), flex.gap);
+            let (start_offset, gap) = axis_distribution(
+                flex.justify,
+                area.height,
+                total_height,
+                children.len(),
+                flex.gap,
+            );
             let mut cursor_y = area.y.saturating_add(start_offset);
             let area_end = area.y.saturating_add(area.height);
             for ((child_width, child_height), item) in widths
@@ -280,7 +294,12 @@ pub fn child_areas<Id: Clone>(
                 let x_offset = cross_offset(area.width, actual_width, flex.cross);
                 child_areas.push((
                     item.id.clone(),
-                    Rect::new(area.x.saturating_add(x_offset), cursor_y, actual_width, actual_height),
+                    Rect::new(
+                        area.x.saturating_add(x_offset),
+                        cursor_y,
+                        actual_width,
+                        actual_height,
+                    ),
                 ));
                 cursor_y = cursor_y.saturating_add(actual_height);
                 let remaining_after_child = area_end.saturating_sub(cursor_y);
@@ -296,31 +315,93 @@ pub fn child_areas<Id: Clone>(
 }
 
 pub fn content_size_hint<Id>(children: &[LayoutItem<Id>], flex: FlexLayout) -> SizeHint {
-    let gaps = flex.gap.saturating_mul(children.len().saturating_sub(1) as u16);
+    let gaps = flex
+        .gap
+        .saturating_mul(children.len().saturating_sub(1) as u16);
     let all_have_max = !children.is_empty() && children.iter().all(|c| c.size_hint.max.is_some());
 
     match flex.direction {
         FlexDirection::Horizontal => {
-            let min_w = children.iter().map(|c| c.size_hint.min.width.max(1)).fold(0u16, u16::saturating_add).saturating_add(gaps);
-            let pref_w = children.iter().map(|c| c.size_hint.preferred.width).fold(0u16, u16::saturating_add).saturating_add(gaps);
-            let min_h = children.iter().map(|c| c.size_hint.min.height).max().unwrap_or(0);
-            let pref_h = children.iter().map(|c| c.size_hint.preferred.height).max().unwrap_or(0);
-            let max = all_have_max.then(|| ComponentSize::new(
-                children.iter().map(|c| c.size_hint.max.unwrap().width).fold(0u16, u16::saturating_add).saturating_add(gaps),
-                children.iter().map(|c| c.size_hint.max.unwrap().height).max().unwrap_or(0),
-            ));
-            SizeHint::new(ComponentSize::new(min_w, min_h), ComponentSize::new(pref_w, pref_h), max)
+            let min_w = children
+                .iter()
+                .map(|c| c.size_hint.min.width.max(1))
+                .fold(0u16, u16::saturating_add)
+                .saturating_add(gaps);
+            let pref_w = children
+                .iter()
+                .map(|c| c.size_hint.preferred.width)
+                .fold(0u16, u16::saturating_add)
+                .saturating_add(gaps);
+            let min_h = children
+                .iter()
+                .map(|c| c.size_hint.min.height)
+                .max()
+                .unwrap_or(0);
+            let pref_h = children
+                .iter()
+                .map(|c| c.size_hint.preferred.height)
+                .max()
+                .unwrap_or(0);
+            let max = all_have_max.then(|| {
+                ComponentSize::new(
+                    children
+                        .iter()
+                        .map(|c| c.size_hint.max.unwrap().width)
+                        .fold(0u16, u16::saturating_add)
+                        .saturating_add(gaps),
+                    children
+                        .iter()
+                        .map(|c| c.size_hint.max.unwrap().height)
+                        .max()
+                        .unwrap_or(0),
+                )
+            });
+            SizeHint::new(
+                ComponentSize::new(min_w, min_h),
+                ComponentSize::new(pref_w, pref_h),
+                max,
+            )
         }
         FlexDirection::Vertical => {
-            let min_w = children.iter().map(|c| c.size_hint.min.width).max().unwrap_or(0);
-            let pref_w = children.iter().map(|c| c.size_hint.preferred.width).max().unwrap_or(0);
-            let min_h = children.iter().map(|c| c.size_hint.min.height.max(1)).fold(0u16, u16::saturating_add).saturating_add(gaps);
-            let pref_h = children.iter().map(|c| c.size_hint.preferred.height).fold(0u16, u16::saturating_add).saturating_add(gaps);
-            let max = all_have_max.then(|| ComponentSize::new(
-                children.iter().map(|c| c.size_hint.max.unwrap().width).max().unwrap_or(0),
-                children.iter().map(|c| c.size_hint.max.unwrap().height).fold(0u16, u16::saturating_add).saturating_add(gaps),
-            ));
-            SizeHint::new(ComponentSize::new(min_w, min_h), ComponentSize::new(pref_w, pref_h), max)
+            let min_w = children
+                .iter()
+                .map(|c| c.size_hint.min.width)
+                .max()
+                .unwrap_or(0);
+            let pref_w = children
+                .iter()
+                .map(|c| c.size_hint.preferred.width)
+                .max()
+                .unwrap_or(0);
+            let min_h = children
+                .iter()
+                .map(|c| c.size_hint.min.height.max(1))
+                .fold(0u16, u16::saturating_add)
+                .saturating_add(gaps);
+            let pref_h = children
+                .iter()
+                .map(|c| c.size_hint.preferred.height)
+                .fold(0u16, u16::saturating_add)
+                .saturating_add(gaps);
+            let max = all_have_max.then(|| {
+                ComponentSize::new(
+                    children
+                        .iter()
+                        .map(|c| c.size_hint.max.unwrap().width)
+                        .max()
+                        .unwrap_or(0),
+                    children
+                        .iter()
+                        .map(|c| c.size_hint.max.unwrap().height)
+                        .fold(0u16, u16::saturating_add)
+                        .saturating_add(gaps),
+                )
+            });
+            SizeHint::new(
+                ComponentSize::new(min_w, min_h),
+                ComponentSize::new(pref_w, pref_h),
+                max,
+            )
         }
     }
 }
@@ -449,11 +530,13 @@ fn axis_distribution(
     match justify {
         FlexJustify::Start => (0, default_gap),
         FlexJustify::End => {
-            let occupied = total_size.saturating_add(default_gap.saturating_mul(child_count.saturating_sub(1) as u16));
+            let occupied = total_size
+                .saturating_add(default_gap.saturating_mul(child_count.saturating_sub(1) as u16));
             (available.saturating_sub(occupied), default_gap)
         }
         FlexJustify::Center => {
-            let occupied = total_size.saturating_add(default_gap.saturating_mul(child_count.saturating_sub(1) as u16));
+            let occupied = total_size
+                .saturating_add(default_gap.saturating_mul(child_count.saturating_sub(1) as u16));
             (available.saturating_sub(occupied) / 2, default_gap)
         }
         FlexJustify::SpaceBetween => {

@@ -23,11 +23,29 @@ impl<Id: Clone + Eq + std::hash::Hash + 'static> Layout<Id> for FlowLayout {
     }
 
     fn content_size_hint(&self, children: &[LayoutItem<Id>]) -> SizeHint {
-        let gaps = self.gap_x.saturating_mul(children.len().saturating_sub(1) as u16);
-        let min_w = children.iter().map(|c| c.size_hint.min.width.max(1)).fold(0u16, u16::saturating_add).saturating_add(gaps);
-        let pref_w = children.iter().map(|c| c.size_hint.preferred.width).fold(0u16, u16::saturating_add).saturating_add(gaps);
-        let min_h = children.iter().map(|c| c.size_hint.min.height).max().unwrap_or(0);
-        let pref_h = children.iter().map(|c| c.size_hint.preferred.height).max().unwrap_or(0);
+        let gaps = self
+            .gap_x
+            .saturating_mul(children.len().saturating_sub(1) as u16);
+        let min_w = children
+            .iter()
+            .map(|c| c.size_hint.min.width.max(1))
+            .fold(0u16, u16::saturating_add)
+            .saturating_add(gaps);
+        let pref_w = children
+            .iter()
+            .map(|c| c.size_hint.preferred.width)
+            .fold(0u16, u16::saturating_add)
+            .saturating_add(gaps);
+        let min_h = children
+            .iter()
+            .map(|c| c.size_hint.min.height)
+            .max()
+            .unwrap_or(0);
+        let pref_h = children
+            .iter()
+            .map(|c| c.size_hint.preferred.height)
+            .max()
+            .unwrap_or(0);
         SizeHint::new(
             ComponentSize::new(min_w, min_h),
             ComponentSize::new(pref_w, pref_h),
@@ -72,10 +90,13 @@ pub fn child_areas<Id: Clone>(
         let child_width = resolved_width(item, area.width);
         let child_height = resolved_height(item, area.height);
 
-        if cursor_x > area.x && cursor_x.saturating_add(child_width) > area.x.saturating_add(area.width)
+        if cursor_x > area.x
+            && cursor_x.saturating_add(child_width) > area.x.saturating_add(area.width)
         {
             cursor_x = area.x;
-            cursor_y = cursor_y.saturating_add(row_height).saturating_add(flow.gap_y);
+            cursor_y = cursor_y
+                .saturating_add(row_height)
+                .saturating_add(flow.gap_y);
             row_height = 0;
         }
 
@@ -83,9 +104,14 @@ pub fn child_areas<Id: Clone>(
             break;
         }
 
-        child_areas.push((item.id.clone(), Rect::new(cursor_x, cursor_y, child_width, child_height)));
+        child_areas.push((
+            item.id.clone(),
+            Rect::new(cursor_x, cursor_y, child_width, child_height),
+        ));
         row_height = row_height.max(child_height);
-        cursor_x = cursor_x.saturating_add(child_width).saturating_add(flow.gap_x);
+        cursor_x = cursor_x
+            .saturating_add(child_width)
+            .saturating_add(flow.gap_x);
     }
 
     child_areas

@@ -1,16 +1,16 @@
 use std::hash::Hash;
 
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::widgets::Block;
-use ratatui::Frame;
 
 use crossterm::event::{KeyCode, KeyModifiers};
 
+use crate::components::border::BorderPropagation::Local;
 use crate::components::border::{
     BorderPreset, BorderPropagation, BorderStyle, BorderType, ComponentBorder,
 };
-use crate::components::border::BorderPropagation::Local;
 use crate::components::button::Button;
 use crate::components::checkbox::CheckBox;
 use crate::components::drop_down_menu::DropDownMenu;
@@ -28,13 +28,13 @@ use crate::components::tree_view::TreeView;
 use crate::layouts::{BorderRowRegion, FlowLayout, Layout, LayoutItem};
 use crate::system::{EventBus, TooltipTarget};
 use crate::themes::{
-    Theme, THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_RESIZE, THEME_NORMAL,
-    THEME_PANE_BORDER_TYPE, THEME_SPLIT_MANAGED,
+    THEME_BORDER, THEME_BORDER_FOCUS, THEME_BORDER_RESIZE, THEME_NORMAL, THEME_PANE_BORDER_TYPE,
+    THEME_SPLIT_MANAGED, Theme,
 };
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentValue, EventResult, Focusable, GetValue,
-    HandleEvent, Identified, Render, SetValue, SizeConstraint, SizeHint, ThemeBinding, Themed, UiRawEvent, Widget,
-    WidgetNode,
+    HandleEvent, Identified, Render, SetValue, SizeConstraint, SizeHint, ThemeBinding, Themed,
+    UiRawEvent, Widget, WidgetNode,
 };
 
 /// Controls which axes a `Pane`'s border resize-corner indicator is active on.
@@ -256,7 +256,11 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
     /// Convenience wrapper: `true` maps to [`ResizeMode::Both`], `false` to
     /// [`ResizeMode::None`].
     pub fn with_resizable(mut self, resizable: bool) -> Self {
-        self.resize_mode = if resizable { ResizeMode::Both } else { ResizeMode::None };
+        self.resize_mode = if resizable {
+            ResizeMode::Both
+        } else {
+            ResizeMode::None
+        };
         self
     }
 
@@ -270,7 +274,9 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
 
     pub fn add<W: WidgetNode<Id> + 'static>(mut self, child: W) -> Self {
         self.layout.add_child(child.widget_id());
-        self.children.push(PaneChild { widget: Box::new(child) });
+        self.children.push(PaneChild {
+            widget: Box::new(child),
+        });
         self
     }
 
@@ -443,7 +449,11 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
 
     pub fn set_active_child(&mut self, index: Option<usize>) {
         self.active_child = index
-            .filter(|&idx| self.children.get(idx).is_some_and(|child| child.widget.can_focus()))
+            .filter(|&idx| {
+                self.children
+                    .get(idx)
+                    .is_some_and(|child| child.widget.can_focus())
+            })
             .map(FocusTarget::Body);
         self.sync_child_focus();
     }
@@ -453,7 +463,9 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
             return Vec::new();
         };
 
-        let child_areas = self.layout.child_areas(content_area, &child_items(&self.children));
+        let child_areas = self
+            .layout
+            .child_areas(content_area, &child_items(&self.children));
         self.children
             .iter()
             .filter_map(|child| {
@@ -541,8 +553,11 @@ impl<Id: Clone + Eq + Hash + 'static> Focusable for Pane<Id> {
     }
 
     fn can_focus(&self) -> bool {
-        (0..self.border.top_len()).any(|index| self.border.top_child(index).is_some_and(|child| child.can_focus()))
-            || self.children.iter().any(|child| child.widget.can_focus())
+        (0..self.border.top_len()).any(|index| {
+            self.border
+                .top_child(index)
+                .is_some_and(|child| child.can_focus())
+        }) || self.children.iter().any(|child| child.widget.can_focus())
             || (0..self.border.bottom_len()).any(|index| {
                 self.border
                     .bottom_child(index)
@@ -686,7 +701,8 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> HandleEvent for 
                 } else {
                     if let Some((target, active_area)) = self.active_target_area(area) {
                         let child_result =
-                            self.focus_target_mut(target).handle_event(active_area, event, bus);
+                            self.focus_target_mut(target)
+                                .handle_event(active_area, event, bus);
                         if child_result != EventResult::Bubble {
                             return child_result;
                         }
@@ -703,7 +719,8 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> HandleEvent for 
                 } else {
                     if let Some((target, active_area)) = self.active_target_area(area) {
                         let child_result =
-                            self.focus_target_mut(target).handle_event(active_area, event, bus);
+                            self.focus_target_mut(target)
+                                .handle_event(active_area, event, bus);
                         if child_result != EventResult::Bubble {
                             return child_result;
                         }
@@ -727,7 +744,9 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> HandleEvent for 
                 }
 
                 match key.code {
-                    KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => self.focus_prev_child(),
+                    KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                        self.focus_prev_child()
+                    }
                     KeyCode::BackTab => self.focus_prev_child(),
                     KeyCode::Tab => self.focus_next_child(),
                     _ => EventResult::Bubble,
@@ -744,21 +763,29 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> HandleEvent for 
                 if let Some((target, active_area)) = self.active_target_area(area)
                     && !point_in_rect(column, row, active_area)
                 {
-                    let child_result = self.focus_target_mut(target).handle_event(active_area, event, bus);
+                    let child_result =
+                        self.focus_target_mut(target)
+                            .handle_event(active_area, event, bus);
                     if child_result != EventResult::Bubble {
                         return child_result;
                     }
                 }
 
                 if let Some(top_area) = self.top_border_area(area) {
-                    for (index, child_area) in self.top_border_child_areas(top_area).into_iter().rev() {
+                    for (index, child_area) in
+                        self.top_border_child_areas(top_area).into_iter().rev()
+                    {
                         let Some(child) = self.border.top_child(index) else {
                             continue;
                         };
                         if !child.handles_pointer(child_area, column, row) {
                             continue;
                         }
-                        if self.border.top_child(index).is_some_and(|child| child.can_focus()) {
+                        if self
+                            .border
+                            .top_child(index)
+                            .is_some_and(|child| child.can_focus())
+                        {
                             self.active_child = Some(FocusTarget::Top(index));
                         }
                         self.sync_child_focus();
@@ -784,8 +811,9 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> HandleEvent for 
                         self.active_child = Some(FocusTarget::Body(index));
                     }
                     self.sync_child_focus();
-                    let child_result =
-                        self.children[index].widget.handle_event(child_area, event, bus);
+                    let child_result = self.children[index]
+                        .widget
+                        .handle_event(child_area, event, bus);
                     if child_result != EventResult::Bubble {
                         return child_result;
                     }
@@ -793,7 +821,11 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> HandleEvent for 
                 }
 
                 if let Some(bottom_area) = self.bottom_border_area(area) {
-                    for (index, child_area) in self.bottom_border_child_areas(bottom_area).into_iter().rev() {
+                    for (index, child_area) in self
+                        .bottom_border_child_areas(bottom_area)
+                        .into_iter()
+                        .rev()
+                    {
                         let Some(child) = self.border.bottom_child(index) else {
                             continue;
                         };
@@ -821,19 +853,25 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> HandleEvent for 
                 EventResult::Bubble
             }
             UiRawEvent::MouseMove { column, row } => {
-                self.update_resize_hover(area, column, row);
-                self.layout.mouse_move(area, &layout_children, column, row);
+                let mut dirty = self.update_resize_hover(area, column, row);
+                dirty |= self.layout.mouse_move(area, &layout_children, column, row);
                 let child_areas = self.child_areas(area);
                 let mut consumed = false;
                 for (index, child_area) in child_areas.iter().copied().enumerate() {
-                    let result = self.children[index].widget.handle_event(child_area, event, bus);
+                    let result = self.children[index]
+                        .widget
+                        .handle_event(child_area, event, bus);
                     consumed |= result.is_consumed();
+                    dirty |= result.is_dirty();
                 }
-                if consumed || child_areas.iter().any(|child_area| point_in_rect(column, row, *child_area))
-                {
-                    EventResult::Handled
-                } else {
-                    EventResult::Bubble
+                let in_area = child_areas
+                    .iter()
+                    .any(|child_area| point_in_rect(column, row, *child_area));
+                match (consumed || in_area, dirty) {
+                    (true, true) => EventResult::Handled,
+                    (true, false) => EventResult::HandledClean,
+                    (false, true) => EventResult::Dirty,
+                    (false, false) => EventResult::Bubble,
                 }
             }
             UiRawEvent::MouseDownRight { column, row } => {
@@ -842,7 +880,11 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> HandleEvent for 
         }
     }
 
-    fn handle_hotkey(&mut self, key: crossterm::event::KeyEvent, bus: &mut EventBus) -> EventResult {
+    fn handle_hotkey(
+        &mut self,
+        key: crossterm::event::KeyEvent,
+        bus: &mut EventBus,
+    ) -> EventResult {
         for index in 0..self.children.len() {
             let result = self.children[index].widget.handle_hotkey(key, bus);
             if result == EventResult::Bubble {
@@ -893,7 +935,6 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static> HandleEvent for 
         }
         actions
     }
-
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Render for Pane<Id> {
@@ -933,13 +974,13 @@ impl<Id: Clone + Eq + Hash + 'static> Render for Pane<Id> {
         frame.render_widget(Block::default().style(block_style), area);
 
         let border = if self.focused && self.show_focus {
-            self.effective_border_with_theme(&resolved_theme).with_style(Style::default().fg(
-                resolved_theme.fgbg_or_default(THEME_BORDER_FOCUS).fg,
-            ))
+            self.effective_border_with_theme(&resolved_theme)
+                .with_style(
+                    Style::default().fg(resolved_theme.fgbg_or_default(THEME_BORDER_FOCUS).fg),
+                )
         } else {
-            self.effective_border_with_theme(&resolved_theme).with_style(
-                Style::default().fg(resolved_theme.fgbg_or_default(THEME_BORDER).fg),
-            )
+            self.effective_border_with_theme(&resolved_theme)
+                .with_style(Style::default().fg(resolved_theme.fgbg_or_default(THEME_BORDER).fg))
         };
 
         let Some(_content_area) = border.render(frame, area) else {
@@ -957,7 +998,9 @@ impl<Id: Clone + Eq + Hash + 'static> Render for Pane<Id> {
             return;
         }
 
-        let child_areas = self.layout.child_areas(content_area, &child_items(&self.children));
+        let child_areas = self
+            .layout
+            .child_areas(content_area, &child_items(&self.children));
         let mut deferred_active: Option<(&Id, Rect)> = None;
 
         for (child_id, child_area) in &child_areas {
@@ -978,7 +1021,9 @@ impl<Id: Clone + Eq + Hash + 'static> Render for Pane<Id> {
                 .iter()
                 .find(|child| child.widget.widget_id() == child_id)
             {
-                child.widget.render_with_context(frame, *child_area, &child_ctx);
+                child
+                    .widget
+                    .render_with_context(frame, *child_area, &child_ctx);
             }
         }
 
@@ -988,11 +1033,20 @@ impl<Id: Clone + Eq + Hash + 'static> Render for Pane<Id> {
                 .iter()
                 .find(|child| child.widget.widget_id() == active_id)
         {
-            child.widget.render_with_context(frame, active_area, &child_ctx);
+            child
+                .widget
+                .render_with_context(frame, active_area, &child_ctx);
         }
 
         if let Some(title_area) = top_component_area {
-            self.render_top_border(frame, title_area, &child_ctx, &border, &resolved_theme, normal.bg);
+            self.render_top_border(
+                frame,
+                title_area,
+                &child_ctx,
+                &border,
+                &resolved_theme,
+                normal.bg,
+            );
         }
 
         if let Some(bottom_area) = bottom_component_area {
@@ -1035,13 +1089,17 @@ impl<Id: Clone + Eq + Hash + 'static> Component for Pane<Id> {
         };
         let band_w = top_size.width.max(bottom_size.width);
 
-        let add_overhead = |size: ComponentSize| ComponentSize::new(
-            size.width.max(band_w).saturating_add(border.width_overhead()),
-            size.height
-                .saturating_add(top_extra)
-                .saturating_add(bottom_extra)
-                .saturating_add(border.height_overhead()),
-        );
+        let add_overhead = |size: ComponentSize| {
+            ComponentSize::new(
+                size.width
+                    .max(band_w)
+                    .saturating_add(border.width_overhead()),
+                size.height
+                    .saturating_add(top_extra)
+                    .saturating_add(bottom_extra)
+                    .saturating_add(border.height_overhead()),
+            )
+        };
 
         let preferred = self.size_constraint.apply_to({
             let s = add_overhead(content.preferred);
@@ -1089,7 +1147,8 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
         let Some((target, child_area)) = self.active_target_area(area) else {
             return EventResult::Bubble;
         };
-        self.focus_target_mut(target).handle_event(child_area, event, bus)
+        self.focus_target_mut(target)
+            .handle_event(child_area, event, bus)
     }
 
     fn dispatch_to_hovered_child(
@@ -1100,8 +1159,7 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
         event: UiRawEvent,
         bus: &mut EventBus,
     ) -> EventResult {
-        if let Some(title_area) = self.top_border_area(area)
-        {
+        if let Some(title_area) = self.top_border_area(area) {
             for (index, child_area) in self.top_border_child_areas(title_area).into_iter().rev() {
                 if self
                     .border
@@ -1115,9 +1173,11 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
                 }
             }
         }
-        if let Some(bottom_area) = self.bottom_border_area(area)
-        {
-            for (index, child_area) in self.bottom_border_child_areas(bottom_area).into_iter().rev()
+        if let Some(bottom_area) = self.bottom_border_area(area) {
+            for (index, child_area) in self
+                .bottom_border_child_areas(bottom_area)
+                .into_iter()
+                .rev()
             {
                 if self
                     .border
@@ -1139,7 +1199,9 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
             {
                 continue;
             }
-            return self.children[index].widget.handle_event(child_area, event, bus);
+            return self.children[index]
+                .widget
+                .handle_event(child_area, event, bus);
         }
         EventResult::Bubble
     }
@@ -1213,11 +1275,14 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
 
         for index in 0..self.border.top_len() {
             if let Some(child) = self.border.top_child_mut(index) {
-                child.set_focused(self.focused && self.active_child == Some(FocusTarget::Top(index)));
+                child.set_focused(
+                    self.focused && self.active_child == Some(FocusTarget::Top(index)),
+                );
             }
         }
         for (index, child) in self.children.iter_mut().enumerate() {
-            child.widget
+            child
+                .widget
                 .set_focused(self.focused && self.active_child == Some(FocusTarget::Body(index)));
         }
         for index in 0..self.border.bottom_len() {
@@ -1240,7 +1305,10 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
     fn next_focusable_child_index(&self, current: FocusTarget) -> Option<FocusTarget> {
         let targets = self.ordered_focus_targets();
         let current_index = targets.iter().position(|target| *target == current)?;
-        targets.into_iter().skip(current_index.saturating_add(1)).next()
+        targets
+            .into_iter()
+            .skip(current_index.saturating_add(1))
+            .next()
     }
 
     fn prev_focusable_child_index(&self, current: FocusTarget) -> Option<FocusTarget> {
@@ -1269,9 +1337,11 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
         column == handle_x && row == handle_y
     }
 
-    fn update_resize_hover(&mut self, area: Rect, column: u16, row: u16) {
+    fn update_resize_hover(&mut self, area: Rect, column: u16, row: u16) -> bool {
+        let prev = self.resize_hovered;
         self.resize_hovered =
             self.resize_drag_origin.is_some() || self.is_resize_handle_hit(area, column, row);
+        self.resize_hovered != prev
     }
 
     fn handle_resize_press(&mut self, area: Rect, column: u16, row: u16) -> bool {
@@ -1327,7 +1397,12 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
         let border_width = if border.has_border() { 2 } else { 0 };
         let content_min = self
             .content_area(area)
-            .map(|_| self.layout.preferred_size(&child_items(&self.children)).width.min(6))
+            .map(|_| {
+                self.layout
+                    .preferred_size(&child_items(&self.children))
+                    .width
+                    .min(6)
+            })
             .unwrap_or(1)
             .max(1);
         content_min.saturating_add(border_width)
@@ -1381,8 +1456,15 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
         theme: &Theme,
         background: Color,
     ) {
-        self.border
-            .render_top_band(frame, area, ctx, border_style, theme, self.focused, background);
+        self.border.render_top_band(
+            frame,
+            area,
+            ctx,
+            border_style,
+            theme,
+            self.focused,
+            background,
+        );
     }
 
     fn render_bottom_border(
@@ -1397,12 +1479,7 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
             .render_bottom_band(frame, area, ctx, border_style, theme, self.focused);
     }
 
-    fn render_resize_handle(
-        &self,
-        buf: &mut ratatui::buffer::Buffer,
-        area: Rect,
-        theme: &Theme,
-    ) {
+    fn render_resize_handle(&self, buf: &mut ratatui::buffer::Buffer, area: Rect, theme: &Theme) {
         if self.resize_mode == ResizeMode::None {
             return;
         }
@@ -1433,7 +1510,11 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
     fn ordered_focus_targets(&self) -> Vec<FocusTarget> {
         let mut targets = Vec::new();
         for index in 0..self.border.top_len() {
-            if self.border.top_child(index).is_some_and(|child| child.can_focus()) {
+            if self
+                .border
+                .top_child(index)
+                .is_some_and(|child| child.can_focus())
+            {
                 targets.push(FocusTarget::Top(index));
             }
         }
@@ -1458,7 +1539,10 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
         match target {
             FocusTarget::Top(index) => self.border.top_child(index).expect("top border child"),
             FocusTarget::Body(index) => self.children[index].widget.as_ref(),
-            FocusTarget::Bottom(index) => self.border.bottom_child(index).expect("bottom border child"),
+            FocusTarget::Bottom(index) => self
+                .border
+                .bottom_child(index)
+                .expect("bottom border child"),
         }
     }
 
@@ -1466,7 +1550,10 @@ impl<Id: Clone + Eq + Hash + 'static> Pane<Id> {
         match target {
             FocusTarget::Top(index) => self.border.top_child_mut(index).expect("top border child"),
             FocusTarget::Body(index) => self.children[index].widget.as_mut(),
-            FocusTarget::Bottom(index) => self.border.bottom_child_mut(index).expect("bottom border child"),
+            FocusTarget::Bottom(index) => self
+                .border
+                .bottom_child_mut(index)
+                .expect("bottom border child"),
         }
     }
 

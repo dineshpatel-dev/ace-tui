@@ -5,11 +5,11 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 
+use crate::themes::{THEME_BORDER, THEME_BORDER_RESIZE, Theme};
 use crate::traits::WidgetNode;
 use crate::traits::{ComponentSize, SizeHint};
-use crate::themes::{Theme, THEME_BORDER, THEME_BORDER_RESIZE};
 
-use super::{splitter_hit_horizontal, splitter_hit_vertical, Layout, LayoutItem};
+use super::{Layout, LayoutItem, splitter_hit_horizontal, splitter_hit_vertical};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum BorderRegion {
@@ -127,7 +127,8 @@ impl<Id: Clone + Eq + Hash + 'static> BorderLayout<Id> {
     }
 
     pub fn with_resizable(mut self, region: BorderRegion, min: u16, max: Option<u16>) -> Self {
-        self.resize_configs.insert(region, ResizeConfig { min, max });
+        self.resize_configs
+            .insert(region, ResizeConfig { min, max });
         self
     }
 
@@ -163,10 +164,18 @@ impl<Id: Clone + Eq + Hash + 'static> BorderLayout<Id> {
     }
 
     pub fn replace_child(&mut self, old_id: &Id, new_id: &Id) {
-        if let Some((_, region)) = self.placements.iter_mut().find(|(placed, _)| placed == old_id) {
+        if let Some((_, region)) = self
+            .placements
+            .iter_mut()
+            .find(|(placed, _)| placed == old_id)
+        {
             *region = *region;
         }
-        if let Some((placed, _)) = self.placements.iter_mut().find(|(placed, _)| placed == old_id) {
+        if let Some((placed, _)) = self
+            .placements
+            .iter_mut()
+            .find(|(placed, _)| placed == old_id)
+        {
             *placed = new_id.clone();
         } else {
             self.add_child(new_id);
@@ -224,7 +233,13 @@ impl<Id: Clone + Eq + Hash + 'static> BorderLayout<Id> {
             .or_else(|| first_unplaced(children, &self.placements));
 
         let north_height = north
-            .map(|item| self.region_extent(BorderRegion::North, item.size_hint.preferred.height, area.height))
+            .map(|item| {
+                self.region_extent(
+                    BorderRegion::North,
+                    item.size_hint.preferred.height,
+                    area.height,
+                )
+            })
             .unwrap_or(0);
         let south_height = south
             .map(|item| {
@@ -248,23 +263,40 @@ impl<Id: Clone + Eq + Hash + 'static> BorderLayout<Id> {
             north_rect = Some(Rect::new(area.x, area.y, area.width, north_height));
             middle_y = middle_y.saturating_add(north_height);
             middle_height = middle_height.saturating_sub(north_height);
-            let gap = self.vertical_gap(BorderRegion::North, center.is_some() || west.is_some() || east.is_some(), middle_height);
+            let gap = self.vertical_gap(
+                BorderRegion::North,
+                center.is_some() || west.is_some() || east.is_some(),
+                middle_height,
+            );
             middle_y = middle_y.saturating_add(gap);
             middle_height = middle_height.saturating_sub(gap);
         }
 
         if south.is_some() {
-            let south_y = area.y.saturating_add(area.height).saturating_sub(south_height);
+            let south_y = area
+                .y
+                .saturating_add(area.height)
+                .saturating_sub(south_height);
             south_rect = Some(Rect::new(area.x, south_y, area.width, south_height));
             middle_height = south_y.saturating_sub(middle_y);
             if middle_height > 0 {
-                let gap = self.vertical_gap(BorderRegion::South, center.is_some() || west.is_some() || east.is_some(), middle_height);
+                let gap = self.vertical_gap(
+                    BorderRegion::South,
+                    center.is_some() || west.is_some() || east.is_some(),
+                    middle_height,
+                );
                 middle_height = middle_height.saturating_sub(gap);
             }
         }
 
         let west_width = west
-            .map(|item| self.region_extent(BorderRegion::West, item.size_hint.preferred.width, area.width))
+            .map(|item| {
+                self.region_extent(
+                    BorderRegion::West,
+                    item.size_hint.preferred.width,
+                    area.width,
+                )
+            })
             .unwrap_or(0);
         let east_width = east
             .map(|item| {
@@ -335,25 +367,60 @@ impl<Id: Clone + Eq + Hash + 'static> BorderLayout<Id> {
         let center = region_item(children, &self.placements, BorderRegion::Center)
             .or_else(|| first_unplaced(children, &self.placements));
 
-        let middle_width = west.map(|item| size_of(&item.size_hint).width).unwrap_or(0)
-            .saturating_add(center.map(|item| size_of(&item.size_hint).width).unwrap_or(0))
+        let middle_width = west
+            .map(|item| size_of(&item.size_hint).width)
+            .unwrap_or(0)
+            .saturating_add(
+                center
+                    .map(|item| size_of(&item.size_hint).width)
+                    .unwrap_or(0),
+            )
             .saturating_add(east.map(|item| size_of(&item.size_hint).width).unwrap_or(0))
-            .saturating_add(if west.is_some() && center.is_some() { self.gap_x } else { 0 })
-            .saturating_add(if east.is_some() && center.is_some() { self.gap_x } else { 0 });
+            .saturating_add(if west.is_some() && center.is_some() {
+                self.gap_x
+            } else {
+                0
+            })
+            .saturating_add(if east.is_some() && center.is_some() {
+                self.gap_x
+            } else {
+                0
+            });
         let width = middle_width
-            .max(north.map(|item| size_of(&item.size_hint).width).unwrap_or(0))
-            .max(south.map(|item| size_of(&item.size_hint).width).unwrap_or(0));
+            .max(
+                north
+                    .map(|item| size_of(&item.size_hint).width)
+                    .unwrap_or(0),
+            )
+            .max(
+                south
+                    .map(|item| size_of(&item.size_hint).width)
+                    .unwrap_or(0),
+            );
 
-        let middle_height = west.map(|item| size_of(&item.size_hint).height).unwrap_or(0)
-            .max(center.map(|item| size_of(&item.size_hint).height).unwrap_or(0))
-            .max(east.map(|item| size_of(&item.size_hint).height).unwrap_or(0));
+        let middle_height = west
+            .map(|item| size_of(&item.size_hint).height)
+            .unwrap_or(0)
+            .max(
+                center
+                    .map(|item| size_of(&item.size_hint).height)
+                    .unwrap_or(0),
+            )
+            .max(
+                east.map(|item| size_of(&item.size_hint).height)
+                    .unwrap_or(0),
+            );
         let mut height = middle_height;
         if let Some(item) = north {
             height = height.saturating_add(size_of(&item.size_hint).height);
-            if middle_height > 0 { height = height.saturating_add(self.gap_y); }
+            if middle_height > 0 {
+                height = height.saturating_add(self.gap_y);
+            }
         }
         if let Some(item) = south {
-            if middle_height > 0 { height = height.saturating_add(self.gap_y); }
+            if middle_height > 0 {
+                height = height.saturating_add(self.gap_y);
+            }
             height = height.saturating_add(size_of(&item.size_hint).height);
         }
 
@@ -404,12 +471,21 @@ impl<Id: Clone + Eq + Hash + 'static> BorderLayout<Id> {
             && self.resize_configs.contains_key(&BorderRegion::West)
         {
             let west_x = west.x.saturating_add(west.width.saturating_sub(1));
-            if splitter_hit_vertical(column, row, west_x, Rect::new(area.x, west.y, area.width, west.height))
-            {
+            if splitter_hit_vertical(
+                column,
+                row,
+                west_x,
+                Rect::new(area.x, west.y, area.width, west.height),
+            ) {
                 return Some(BorderRegion::West);
             }
             if let Some(center) = geometry.center
-                && splitter_hit_vertical(column, row, center.x, Rect::new(area.x, center.y, area.width, center.height))
+                && splitter_hit_vertical(
+                    column,
+                    row,
+                    center.x,
+                    Rect::new(area.x, center.y, area.width, center.height),
+                )
             {
                 return Some(BorderRegion::West);
             }
@@ -419,8 +495,12 @@ impl<Id: Clone + Eq + Hash + 'static> BorderLayout<Id> {
             && geometry.center.is_some()
             && self.resize_configs.contains_key(&BorderRegion::East)
         {
-            if splitter_hit_vertical(column, row, east.x, Rect::new(area.x, east.y, area.width, east.height))
-            {
+            if splitter_hit_vertical(
+                column,
+                row,
+                east.x,
+                Rect::new(area.x, east.y, area.width, east.height),
+            ) {
                 return Some(BorderRegion::East);
             }
             if let Some(center) = geometry.center {
@@ -441,12 +521,21 @@ impl<Id: Clone + Eq + Hash + 'static> BorderLayout<Id> {
             && self.resize_configs.contains_key(&BorderRegion::North)
         {
             let north_y = north.y.saturating_add(north.height.saturating_sub(1));
-            if splitter_hit_horizontal(column, row, north_y, Rect::new(north.x, area.y, north.width, area.height))
-            {
+            if splitter_hit_horizontal(
+                column,
+                row,
+                north_y,
+                Rect::new(north.x, area.y, north.width, area.height),
+            ) {
                 return Some(BorderRegion::North);
             }
             if let Some(center) = geometry.center
-                && splitter_hit_horizontal(column, row, center.y, Rect::new(center.x, area.y, center.width, area.height))
+                && splitter_hit_horizontal(
+                    column,
+                    row,
+                    center.y,
+                    Rect::new(center.x, area.y, center.width, area.height),
+                )
             {
                 return Some(BorderRegion::North);
             }
@@ -456,8 +545,12 @@ impl<Id: Clone + Eq + Hash + 'static> BorderLayout<Id> {
             && geometry.center.is_some()
             && self.resize_configs.contains_key(&BorderRegion::South)
         {
-            if splitter_hit_horizontal(column, row, south.y, Rect::new(south.x, area.y, south.width, area.height))
-            {
+            if splitter_hit_horizontal(
+                column,
+                row,
+                south.y,
+                Rect::new(south.x, area.y, south.width, area.height),
+            ) {
                 return Some(BorderRegion::South);
             }
             if let Some(center) = geometry.center {
@@ -526,15 +619,9 @@ impl<Id: Clone + Eq + Hash + 'static> Layout<Id> for BorderLayout<Id> {
         };
         let extent = match region {
             BorderRegion::West => column.saturating_sub(area.x),
-            BorderRegion::East => area
-                .x
-                .saturating_add(area.width)
-                .saturating_sub(column),
+            BorderRegion::East => area.x.saturating_add(area.width).saturating_sub(column),
             BorderRegion::North => row.saturating_sub(area.y),
-            BorderRegion::South => area
-                .y
-                .saturating_add(area.height)
-                .saturating_sub(row),
+            BorderRegion::South => area.y.saturating_add(area.height).saturating_sub(row),
             BorderRegion::Center => 0,
         };
         let available = match region {
@@ -558,7 +645,8 @@ impl<Id: Clone + Eq + Hash + 'static> Layout<Id> for BorderLayout<Id> {
         if self.active_resize.is_some() {
             return true;
         }
-        self.hover_resize = self.hit_resize_region(self.geometry(area, children), area, column, row);
+        self.hover_resize =
+            self.hit_resize_region(self.geometry(area, children), area, column, row);
         self.hover_resize.is_some()
     }
 

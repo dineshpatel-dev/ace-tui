@@ -48,7 +48,8 @@ pub const THEME_PANE_TITLEBAR: &str = "system.pane.titlebar";
 pub const THEME_PANE_TITLEBAR_FOCUS: &str = "system.pane.titlebar.focus";
 pub const THEME_PANE_TITLEBAR_GRADIENT_START: &str = "system.pane.titlebar.gradient.start";
 pub const THEME_PANE_TITLEBAR_GRADIENT_END: &str = "system.pane.titlebar.gradient.end";
-pub const THEME_PANE_TITLEBAR_FOCUS_GRADIENT_START: &str = "system.pane.titlebar.focus.gradient.start";
+pub const THEME_PANE_TITLEBAR_FOCUS_GRADIENT_START: &str =
+    "system.pane.titlebar.focus.gradient.start";
 pub const THEME_PANE_TITLEBAR_FOCUS_GRADIENT_END: &str = "system.pane.titlebar.focus.gradient.end";
 pub const THEME_PANE_STATUS: &str = "system.pane.status";
 pub const THEME_PANE_STATUS_FOCUS: &str = "system.pane.status.focus";
@@ -247,7 +248,8 @@ impl ThemeScope {
     }
 
     pub fn text_or(&self, theme: &Theme, suffix: &str, fallback: impl Into<String>) -> String {
-        self.resolve_text(theme, suffix).unwrap_or_else(|| fallback.into())
+        self.resolve_text(theme, suffix)
+            .unwrap_or_else(|| fallback.into())
     }
 
     pub fn color_or(&self, theme: &Theme, suffix: &str, fallback: Color) -> Color {
@@ -527,11 +529,7 @@ impl Theme {
             .unwrap_or(fallback)
     }
 
-    pub fn text_from_keys_or_default(
-        &self,
-        keys: &[&str],
-        fallback: impl Into<String>,
-    ) -> String {
+    pub fn text_from_keys_or_default(&self, keys: &[&str], fallback: impl Into<String>) -> String {
         self.resolve_text_from_keys(keys)
             .or_else(|| Theme::default().resolve_text_from_keys(keys))
             .unwrap_or_else(|| fallback.into())
@@ -562,7 +560,10 @@ impl Default for Theme {
             values: HashMap::new(),
         };
 
-        theme.set(THEME_BORDER, ThemeValue::FgBg(FgBg::new(Color::Gray, Color::Black)));
+        theme.set(
+            THEME_BORDER,
+            ThemeValue::FgBg(FgBg::new(Color::Gray, Color::Black)),
+        );
         theme.set(
             THEME_BORDER_FOCUS,
             ThemeValue::FgBg(FgBg::new(Color::White, Color::Black)),
@@ -633,14 +634,20 @@ impl Default for Theme {
             THEME_SPLIT_BAR_HOVER,
             ThemeValue::FgBg(FgBg::new(Color::White, Color::Reset)),
         );
-        theme.set(THEME_NORMAL, ThemeValue::FgBg(FgBg::new(Color::White, Color::Black)));
+        theme.set(
+            THEME_NORMAL,
+            ThemeValue::FgBg(FgBg::new(Color::White, Color::Black)),
+        );
         theme.set(
             THEME_TOOLTIP,
             ThemeValue::FgBg(FgBg::new(Color::Black, Color::Rgb(255, 255, 210))),
         );
         theme.set(
             THEME_TOOLTIP_BORDER,
-            ThemeValue::FgBg(FgBg::new(Color::Rgb(160, 140, 80), Color::Rgb(255, 255, 210))),
+            ThemeValue::FgBg(FgBg::new(
+                Color::Rgb(160, 140, 80),
+                Color::Rgb(255, 255, 210),
+            )),
         );
         theme.set(
             THEME_TOOLTIP_BORDER_TYPE,
@@ -651,12 +658,30 @@ impl Default for Theme {
             THEME_TOOLTIP_PADDING,
             ThemeValue::Padding(Padding::horizontal_padding_1()),
         );
-        theme.set(THEME_TABLE_SORT_NONE, ThemeValue::Text("\u{2195}".to_string()));
-        theme.set(THEME_TABLE_SORT_ASC, ThemeValue::Text("\u{2191}".to_string()));
-        theme.set(THEME_TABLE_SORT_DESC, ThemeValue::Text("\u{2193}".to_string()));
-        theme.set(THEME_TABLE_FILTER_INACTIVE, ThemeValue::Text("\u{2262}".to_string()));
-        theme.set(THEME_TABLE_FILTER_ACTIVE, ThemeValue::Text("\u{2261}".to_string()));
-        theme.set(THEME_PRIMARY, ThemeValue::FgBg(FgBg::new(Color::White, Color::Green)));
+        theme.set(
+            THEME_TABLE_SORT_NONE,
+            ThemeValue::Text("\u{2195}".to_string()),
+        );
+        theme.set(
+            THEME_TABLE_SORT_ASC,
+            ThemeValue::Text("\u{2191}".to_string()),
+        );
+        theme.set(
+            THEME_TABLE_SORT_DESC,
+            ThemeValue::Text("\u{2193}".to_string()),
+        );
+        theme.set(
+            THEME_TABLE_FILTER_INACTIVE,
+            ThemeValue::Text("\u{2262}".to_string()),
+        );
+        theme.set(
+            THEME_TABLE_FILTER_ACTIVE,
+            ThemeValue::Text("\u{2261}".to_string()),
+        );
+        theme.set(
+            THEME_PRIMARY,
+            ThemeValue::FgBg(FgBg::new(Color::White, Color::Green)),
+        );
         theme.set(
             THEME_PRIMARY_FOCUS,
             ThemeValue::FgBg(FgBg::new(Color::Black, Color::LightGreen)),
@@ -669,7 +694,10 @@ impl Default for Theme {
             THEME_SECONDARY_FOCUS,
             ThemeValue::FgBg(FgBg::new(Color::Yellow, Color::Blue)),
         );
-        theme.set(THEME_INFO, ThemeValue::FgBg(FgBg::new(Color::White, Color::Cyan)));
+        theme.set(
+            THEME_INFO,
+            ThemeValue::FgBg(FgBg::new(Color::White, Color::Cyan)),
+        );
         theme.set(
             THEME_INFO_FOCUS,
             ThemeValue::FgBg(FgBg::new(Color::Black, Color::LightCyan)),
@@ -682,7 +710,10 @@ impl Default for Theme {
             THEME_WARNING_FOCUS,
             ThemeValue::FgBg(FgBg::new(Color::Black, Color::LightYellow)),
         );
-        theme.set(THEME_ERROR, ThemeValue::FgBg(FgBg::new(Color::White, Color::Red)));
+        theme.set(
+            THEME_ERROR,
+            ThemeValue::FgBg(FgBg::new(Color::White, Color::Red)),
+        );
         theme.set(
             THEME_ERROR_FOCUS,
             ThemeValue::FgBg(FgBg::new(Color::White, Color::LightRed)),
@@ -704,10 +735,7 @@ impl Default for Theme {
             "system.button.disabled",
             ThemeValue::FgBg(FgBg::new(Color::DarkGray, Color::Rgb(32, 32, 32))),
         );
-        theme.set_alias(
-            "system.button.disabled.focus",
-            "system.button.disabled",
-        );
+        theme.set_alias("system.button.disabled.focus", "system.button.disabled");
 
         theme.set(
             "system.button.default.padding",
@@ -829,17 +857,38 @@ impl Default for Theme {
                     .bg,
             ),
         );
-        theme.set_alias("system.accordion.highlighted.fg", "system.accordion.focus.fg");
-        theme.set_alias("system.accordion.highlighted.bg", "system.accordion.focus.bg");
-        theme.set("system.accordion.icon.open.glyph", ThemeValue::Text("\u{25BE}".to_string()));
+        theme.set_alias(
+            "system.accordion.highlighted.fg",
+            "system.accordion.focus.fg",
+        );
+        theme.set_alias(
+            "system.accordion.highlighted.bg",
+            "system.accordion.focus.bg",
+        );
+        theme.set(
+            "system.accordion.icon.open.glyph",
+            ThemeValue::Text("\u{25BE}".to_string()),
+        );
         theme.set(
             "system.accordion.icon.closed.glyph",
             ThemeValue::Text("\u{25B8}".to_string()),
         );
-        theme.set_alias("system.accordion.icon.default.fg", "system.accordion.default.fg");
-        theme.set_alias("system.accordion.icon.default.bg", "system.accordion.default.bg");
-        theme.set_alias("system.accordion.icon.focus.fg", "system.accordion.focus.fg");
-        theme.set_alias("system.accordion.icon.focus.bg", "system.accordion.focus.bg");
+        theme.set_alias(
+            "system.accordion.icon.default.fg",
+            "system.accordion.default.fg",
+        );
+        theme.set_alias(
+            "system.accordion.icon.default.bg",
+            "system.accordion.default.bg",
+        );
+        theme.set_alias(
+            "system.accordion.icon.focus.fg",
+            "system.accordion.focus.fg",
+        );
+        theme.set_alias(
+            "system.accordion.icon.focus.bg",
+            "system.accordion.focus.bg",
+        );
         theme.set_alias(
             "system.accordion.icon.highlighted.fg",
             "system.accordion.focus.fg",
@@ -848,8 +897,14 @@ impl Default for Theme {
             "system.accordion.icon.highlighted.bg",
             "system.accordion.focus.bg",
         );
-        theme.set("system.toggle.on.glyph", ThemeValue::Text("   \u{25CF}".to_string()));
-        theme.set("system.toggle.default.glyph", ThemeValue::Text("\u{25CF}   ".to_string()));
+        theme.set(
+            "system.toggle.on.glyph",
+            ThemeValue::Text("   \u{25CF}".to_string()),
+        );
+        theme.set(
+            "system.toggle.default.glyph",
+            ThemeValue::Text("\u{25CF}   ".to_string()),
+        );
         theme.set_alias("system.toggle.on", THEME_PRIMARY);
         theme.set_alias("system.toggle.default", THEME_SECONDARY);
         theme.set_alias("system.toggle.on.focus", THEME_PRIMARY_FOCUS);
@@ -858,8 +913,13 @@ impl Default for Theme {
         theme.set_alias("system.toggle.highlighted", THEME_SECONDARY_FOCUS);
         theme.set_alias("system.toggle.on.disabled", "system.button.disabled");
         theme.set_alias("system.toggle.disabled", "system.button.disabled");
-        theme.set("system.select.default.glyph", ThemeValue::Text("\u{25BC}".to_string()));
-        let input_fg = theme.resolve_color("system.input.default.fg").unwrap_or(Color::White);
+        theme.set(
+            "system.select.default.glyph",
+            ThemeValue::Text("\u{25BC}".to_string()),
+        );
+        let input_fg = theme
+            .resolve_color("system.input.default.fg")
+            .unwrap_or(Color::White);
         let input_bg = theme
             .resolve_color("system.input.default.bg")
             .unwrap_or(Color::Black);
@@ -882,23 +942,53 @@ impl Default for Theme {
         theme.set_alias("system.menu.highlighted", "system.select.focus");
         theme.set_alias("system.menu.dropdown.default", "system.menu.default");
         theme.set_alias("system.menu.item.default", THEME_NORMAL);
-        theme.set("system.menu.item.default.bg", ThemeValue::Color(Color::Rgb(22, 22, 38)));
+        theme.set(
+            "system.menu.item.default.bg",
+            ThemeValue::Color(Color::Rgb(22, 22, 38)),
+        );
         theme.set_alias("system.menu.item.highlighted", THEME_PRIMARY);
         theme.set_alias("system.menu.item.disabled", "system.button.disabled");
         theme.set_alias("system.menu.item.separator", THEME_BORDER);
-        theme.set("system.menu.item.submenu.glyph", ThemeValue::Text("\u{25B8}".to_string()));
-        theme.set("system.menu.item.checkbox.checked.glyph", ThemeValue::Text("\u{2611}".to_string()));
-        theme.set("system.menu.item.checkbox.unchecked.glyph", ThemeValue::Text("\u{2610}".to_string()));
-        theme.set("system.menu.item.radio.selected.glyph", ThemeValue::Text("\u{25C9}".to_string()));
-        theme.set("system.menu.item.radio.unselected.glyph", ThemeValue::Text("\u{25EF}".to_string()));
-        theme.set("system.menu.icon.open.glyph", ThemeValue::Text("\u{25BE}".to_string()));
-        theme.set("system.menu.icon.closed.glyph", ThemeValue::Text("\u{25B8}".to_string()));
+        theme.set(
+            "system.menu.item.submenu.glyph",
+            ThemeValue::Text("\u{25B8}".to_string()),
+        );
+        theme.set(
+            "system.menu.item.checkbox.checked.glyph",
+            ThemeValue::Text("\u{2611}".to_string()),
+        );
+        theme.set(
+            "system.menu.item.checkbox.unchecked.glyph",
+            ThemeValue::Text("\u{2610}".to_string()),
+        );
+        theme.set(
+            "system.menu.item.radio.selected.glyph",
+            ThemeValue::Text("\u{25C9}".to_string()),
+        );
+        theme.set(
+            "system.menu.item.radio.unselected.glyph",
+            ThemeValue::Text("\u{25EF}".to_string()),
+        );
+        theme.set(
+            "system.menu.icon.open.glyph",
+            ThemeValue::Text("\u{25BE}".to_string()),
+        );
+        theme.set(
+            "system.menu.icon.closed.glyph",
+            ThemeValue::Text("\u{25B8}".to_string()),
+        );
         theme.set_alias("system.menu.icon.default", "system.menu.default");
         theme.set_alias("system.menu.icon.focus", "system.menu.focus");
         theme.set_alias("system.menu.icon.highlighted", "system.menu.highlighted");
         theme.set_alias("system.menu.border.default", THEME_BORDER);
-        theme.set("system.menu.dropdown.border.default.fg", ThemeValue::Color(Color::Rgb(100, 100, 160)));
-        theme.set("system.menu.dropdown.border.default.bg", ThemeValue::Color(Color::Rgb(22, 22, 38)));
+        theme.set(
+            "system.menu.dropdown.border.default.fg",
+            ThemeValue::Color(Color::Rgb(100, 100, 160)),
+        );
+        theme.set(
+            "system.menu.dropdown.border.default.bg",
+            ThemeValue::Color(Color::Rgb(22, 22, 38)),
+        );
         theme.set(
             "system.menu.dropdown.border.type",
             ThemeValue::Text("rounded".to_string()),
@@ -916,13 +1006,22 @@ impl Default for Theme {
             "system.checkbox.glyph.default.glyph",
             ThemeValue::Text("[]".to_string()),
         );
-        theme.set("system.checkbox.glyph.default.fg", ThemeValue::Color(Color::Gray));
+        theme.set(
+            "system.checkbox.glyph.default.fg",
+            ThemeValue::Color(Color::Gray),
+        );
         theme.set(
             "system.checkbox.glyph.default.bg",
             ThemeValue::Color(Color::Rgb(32, 32, 32)),
         );
-        theme.set_alias("system.checkbox.glyph.selected.fg", "system.checkbox.glyph.default.fg");
-        theme.set_alias("system.checkbox.glyph.selected.bg", "system.checkbox.glyph.default.bg");
+        theme.set_alias(
+            "system.checkbox.glyph.selected.fg",
+            "system.checkbox.glyph.default.fg",
+        );
+        theme.set_alias(
+            "system.checkbox.glyph.selected.bg",
+            "system.checkbox.glyph.default.bg",
+        );
         theme.set(
             "system.radio.glyph.selected.glyph",
             ThemeValue::Text("\u{26AA}".to_string()),
@@ -935,7 +1034,10 @@ impl Default for Theme {
         theme.set_alias("system.radio.glyph.default", THEME_SECONDARY);
         theme.set_alias("system.radio.glyph.selected.focus", THEME_PRIMARY_FOCUS);
         theme.set_alias("system.radio.glyph.focus", THEME_SECONDARY_FOCUS);
-        theme.set_alias("system.radio.glyph.selected.disabled", "system.button.disabled");
+        theme.set_alias(
+            "system.radio.glyph.selected.disabled",
+            "system.button.disabled",
+        );
         theme.set_alias("system.radio.glyph.disabled", "system.button.disabled");
         theme.set_alias("system.tree.selected", THEME_PRIMARY);
         theme.set_alias("system.tree.highlighted", THEME_SECONDARY);
@@ -972,10 +1074,7 @@ impl Default for Theme {
             ThemeValue::Modifier(Modifier::UNDERLINED),
         );
         theme.set(THEME_BORDER_TYPE, ThemeValue::Text("rounded".to_string()));
-        theme.set(
-            THEME_PANE_BORDER_TYPE,
-            ThemeValue::Text("none".to_string()),
-        );
+        theme.set(THEME_PANE_BORDER_TYPE, ThemeValue::Text("none".to_string()));
         theme.set(
             THEME_SCROLLBAR_VERTICAL_TRACKER,
             ThemeValue::Text("\u{2591}".to_string()),

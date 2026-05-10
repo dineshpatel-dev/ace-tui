@@ -1,8 +1,8 @@
+use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::widgets::Clear;
-use ratatui::Frame;
 
-use crate::components::padding::{inset_rect, Padding};
+use crate::components::padding::{Padding, inset_rect};
 
 #[derive(Clone, Copy, Debug)]
 pub struct ModalOverlayState {
@@ -23,8 +23,12 @@ impl Default for ModalOverlayState {
     }
 }
 
-pub fn draw_modal_overlay<F>(frame: &mut Frame, area: Rect, state: ModalOverlayState, draw_content: F)
-where
+pub fn draw_modal_overlay<F>(
+    frame: &mut Frame,
+    area: Rect,
+    state: ModalOverlayState,
+    draw_content: F,
+) where
     F: FnOnce(&mut Frame, Rect),
 {
     let modal_area = centered_rect(state.percent_x, state.percent_y, area);
@@ -55,4 +59,3 @@ fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
         ])
         .split(popup_layout[1])[1]
 }
-

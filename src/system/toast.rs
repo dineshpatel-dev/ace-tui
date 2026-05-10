@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use ratatui::buffer::Buffer;
@@ -8,8 +9,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 
 use crate::themes::{
-    Theme, THEME_TOAST_CLOSE_GLYPH, THEME_TOAST_DURATION_MS, THEME_TOAST_ERROR, THEME_TOAST_INFO,
-    THEME_TOAST_SUCCESS, THEME_TOAST_WARNING, THEME_TOAST_WIDTH,
+    THEME_TOAST_CLOSE_GLYPH, THEME_TOAST_DURATION_MS, THEME_TOAST_ERROR, THEME_TOAST_INFO,
+    THEME_TOAST_SUCCESS, THEME_TOAST_WARNING, THEME_TOAST_WIDTH, Theme,
 };
 use crate::traits::ToastKind;
 
@@ -18,6 +19,23 @@ const TOAST_GAP: u16 = 1;
 const TOAST_MIN_HEIGHT: u16 = 3;
 /// Maximum text rows before truncation.
 const TOAST_MAX_TEXT_ROWS: usize = 4;
+
+/// Process-wide sink for error toasts. Set once via
+/// [`set_error_toast_sink`]; every `ToastKind::Error` toast is forwarded
+/// through this hook *in addition to* being shown on screen, so an error
+/// log on disk has full details for every error a user sees.
+type ErrorToastSink = Box<dyn Fn(&str) + Send + Sync + 'static>;
+static ERROR_TOAST_SINK: OnceLock<ErrorToastSink> = OnceLock::new();
+
+/// Install a global hook that receives the message of every
+/// `ToastKind::Error` toast. Intended for routing toasts into a file
+/// logger. First call wins; later calls are ignored.
+pub fn set_error_toast_sink<F>(sink: F)
+where
+    F: Fn(&str) + Send + Sync + 'static,
+{
+    let _ = ERROR_TOAST_SINK.set(Box::new(sink));
+}
 
 /// Which corner of the screen toasts stack from.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -88,18 +106,23 @@ impl ToastManager {
         let id = self.next_id;
         self.next_id += 1;
         let now = Instant::now();
-        let effective_ms = duration_ms.unwrap_or_else(|| {
-            theme.u16_or_default(THEME_TOAST_DURATION_MS, 5000) as u64
-        });
+        let effective_ms = duration_ms
+            .unwrap_or_else(|| theme.u16_or_default(THEME_TOAST_DURATION_MS, 5000) as u64);
         let expires_at = if effective_ms > 0 {
             Some(now + Duration::from_millis(effective_ms))
         } else {
             None
         };
+        let message = message.into();
+        if matches!(kind, ToastKind::Error) {
+            if let Some(sink) = ERROR_TOAST_SINK.get() {
+                sink(&message);
+            }
+        }
         self.toasts.push(Toast {
             id,
             kind,
-            message: message.into(),
+            message,
             created_at: now,
             expires_at,
         });
@@ -112,7 +135,8 @@ impl ToastManager {
 
     /// Remove any toasts whose auto-dismiss time has passed.
     pub fn tick(&mut self, now: Instant) {
-        self.toasts.retain(|t| t.expires_at.map(|e| e > now).unwrap_or(true));
+        self.toasts
+            .retain(|t| t.expires_at.map(|e| e > now).unwrap_or(true));
     }
 
     pub fn is_empty(&self) -> bool {
@@ -123,7 +147,11 @@ impl ToastManager {
     /// Used for overlay suppression in AppRoot.
     pub fn overlay_rects(&self) -> impl Iterator<Item = Rect> + '_ {
         let guard = self.rendered.borrow();
-        guard.iter().map(|(_, r, _)| *r).collect::<Vec<_>>().into_iter()
+        guard
+            .iter()
+            .map(|(_, r, _)| *r)
+            .collect::<Vec<_>>()
+            .into_iter()
     }
 
     /// If `(column, row)` lands on a close button, dismiss that toast and return `true`.
@@ -150,7 +178,9 @@ impl ToastManager {
     /// Render all active toasts onto `buf` and refresh `self.rendered` for hit-testing.
     pub fn render(&self, screen: Rect, buf: &mut Buffer, theme: &Theme) {
         let now = Instant::now();
-        let toast_width = theme.u16_or_default(THEME_TOAST_WIDTH, 42).min(screen.width);
+        let toast_width = theme
+            .u16_or_default(THEME_TOAST_WIDTH, 42)
+            .min(screen.width);
         let close_glyph = theme.text_or_default(THEME_TOAST_CLOSE_GLYPH, "x");
 
         // Text columns: 1-char left pad, 1-char right pad.
@@ -187,9 +217,7 @@ impl ToastManager {
             let height = (1 + text_rows + 1).max(TOAST_MIN_HEIGHT);
 
             let y = match self.corner {
-                ToastCorner::TopLeft | ToastCorner::TopRight => {
-                    screen.y + stack_offset
-                }
+                ToastCorner::TopLeft | ToastCorner::TopRight => screen.y + stack_offset,
                 ToastCorner::BottomLeft | ToastCorner::BottomRight => {
                     screen.y + screen.height.saturating_sub(stack_offset + height)
                 }

@@ -8,12 +8,12 @@ mod splitter;
 use std::any::Any;
 use std::hash::Hash;
 
-use ratatui::layout::Rect;
 use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
 
-use crate::traits::{ComponentSize, SizeHint};
-use crate::traits::WidgetNode;
 use crate::themes::Theme;
+use crate::traits::WidgetNode;
+use crate::traits::{ComponentSize, SizeHint};
 
 pub use self::border::{BorderLayout, BorderRegion};
 pub use self::border_row::{BorderRowLayout, BorderRowRegion};

@@ -3,26 +3,22 @@ use std::hash::Hash;
 use std::rc::Rc;
 
 use crossterm::event::KeyCode;
+use ratatui::Frame;
 use ratatui::style::Color as TuiColor;
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use ratatui::Frame;
 
-use crate::components::border::{
-    BorderPropagation, BorderStyle, BorderType, ControlChrome,
-};
-use crate::components::padding::{inset_rect, Padding};
+use crate::components::border::{BorderPropagation, BorderStyle, BorderType, ControlChrome};
+use crate::components::padding::{Padding, inset_rect};
 use crate::components::scroll_pane::{
+    ScrollActionKind, ScrollArrowHit, ScrollDragState, ScrollPaneState, ScrollTrackHit,
     build_scroll_action, compute_scrollbar_rects, drag_scroll_to_offset, draw_scroll_pane,
     scroll_action_offset, scroll_arrow_hit, scroll_corner_hit, scroll_track_hit, start_scroll_drag,
-    ScrollActionKind, ScrollArrowHit, ScrollDragState, ScrollPaneState, ScrollTrackHit,
 };
 use crate::system::{EventBus, Id as CoreId, TooltipTarget};
 use crate::text::screen_width;
-use crate::themes::{
-    Theme, THEME_BORDER, THEME_BORDER_FOCUS, THEME_NORMAL,
-};
+use crate::themes::{THEME_BORDER, THEME_BORDER_FOCUS, THEME_NORMAL, Theme};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, ComponentValue, ComponentVisuals, EventResult,
     Focusable, GetValue, HandleEvent, Identified, Render, SetValue, SizeConstraint, SizeHint,
@@ -136,7 +132,10 @@ impl<Id: Clone + Eq + Hash + 'static> TreeView<Id> {
             },
             visuals: {
                 let mut visuals = ComponentVisuals::default();
-                visuals.set_style(VIS_SELECTED_STYLE, Style::default().fg(Color::Black).bg(Color::LightGreen));
+                visuals.set_style(
+                    VIS_SELECTED_STYLE,
+                    Style::default().fg(Color::Black).bg(Color::LightGreen),
+                );
                 visuals.set_style(VIS_HOVERED_STYLE, Style::default().bg(Color::Indexed(18)));
                 visuals.set_style(VIS_TEXT_STYLE, Style::default().fg(Color::White));
                 visuals.set_style(VIS_GUIDE_STYLE, Style::default().fg(Color::Gray));
@@ -250,7 +249,12 @@ impl<Id: Clone + Eq + Hash + 'static> TreeView<Id> {
         self.selected()
     }
 
-    pub fn tooltip_at(&self, area: ratatui::layout::Rect, column: u16, row: u16) -> Option<TooltipTarget<Id>> {
+    pub fn tooltip_at(
+        &self,
+        area: ratatui::layout::Rect,
+        column: u16,
+        row: u16,
+    ) -> Option<TooltipTarget<Id>> {
         let row_index = rendered_row_index_from_point(&self.rendered_row_areas, column, row)?;
         let rows = self.flat_rows();
         let row_data = rows.get(row_index)?;
@@ -307,7 +311,11 @@ impl<Id: Clone + Eq + Hash + 'static> TreeView<Id> {
     }
 
     fn max_row_width(&self) -> usize {
-        self.flat_rows().iter().map(|row| row.width).max().unwrap_or(0)
+        self.flat_rows()
+            .iter()
+            .map(|row| row.width)
+            .max()
+            .unwrap_or(0)
     }
 
     fn emit_selection_action(&self, bus: &mut EventBus)
@@ -337,8 +345,7 @@ impl<Id: Clone + Eq + Hash + 'static> TreeView<Id> {
         rows: &[FlatTreeRow],
         window_rows: usize,
         bus: &mut EventBus,
-    )
-    where
+    ) where
         Id: Into<CoreId>,
     {
         if let Some(row) = rows.get(index) {
@@ -475,18 +482,41 @@ impl<Id: Clone + Eq + Hash + 'static> TreeView<Id> {
             Style::default().fg(theme.fgbg_or_default(THEME_BORDER_FOCUS).fg),
         );
         let normal = theme.fgbg_or_default(THEME_NORMAL);
-        self.visuals.set_style(VIS_TEXT_STYLE, Style::default().fg(normal.fg).bg(normal.bg));
+        self.visuals
+            .set_style(VIS_TEXT_STYLE, Style::default().fg(normal.fg).bg(normal.bg));
         let selected = theme.fgbg_or_default("system.tree.selected");
-        self.visuals.set_style(VIS_SELECTED_STYLE, Style::default().fg(selected.fg).bg(selected.bg));
+        self.visuals.set_style(
+            VIS_SELECTED_STYLE,
+            Style::default().fg(selected.fg).bg(selected.bg),
+        );
         let hovered = theme.fgbg_or_default("system.tree.highlighted");
-        self.visuals.set_style(VIS_HOVERED_STYLE, Style::default().fg(hovered.fg).bg(hovered.bg));
+        self.visuals.set_style(
+            VIS_HOVERED_STYLE,
+            Style::default().fg(hovered.fg).bg(hovered.bg),
+        );
         let guide = theme.fgbg_or_default("system.tree.guide");
-        self.visuals.set_style(VIS_GUIDE_STYLE, Style::default().fg(guide.fg).bg(guide.bg));
-        self.visuals.set_text(VIS_GLYPH_VERTICAL, theme.text_or_default("system.tree.vertical.glyph", "\u{2502}"));
-        self.visuals.set_text(VIS_GLYPH_BRANCH, theme.text_or_default("system.tree.branch.glyph", "\u{251C}\u{2500}"));
-        self.visuals.set_text(VIS_GLYPH_LAST_BRANCH, theme.text_or_default("system.tree.last_branch.glyph", "\u{2514}\u{2500}"));
-        self.visuals.set_text(VIS_GLYPH_EXPANDED, theme.text_or_default("system.tree.expanded.glyph", "\u{25BE}"));
-        self.visuals.set_text(VIS_GLYPH_COLLAPSED, theme.text_or_default("system.tree.collapsed.glyph", "\u{25B8}"));
+        self.visuals
+            .set_style(VIS_GUIDE_STYLE, Style::default().fg(guide.fg).bg(guide.bg));
+        self.visuals.set_text(
+            VIS_GLYPH_VERTICAL,
+            theme.text_or_default("system.tree.vertical.glyph", "\u{2502}"),
+        );
+        self.visuals.set_text(
+            VIS_GLYPH_BRANCH,
+            theme.text_or_default("system.tree.branch.glyph", "\u{251C}\u{2500}"),
+        );
+        self.visuals.set_text(
+            VIS_GLYPH_LAST_BRANCH,
+            theme.text_or_default("system.tree.last_branch.glyph", "\u{2514}\u{2500}"),
+        );
+        self.visuals.set_text(
+            VIS_GLYPH_EXPANDED,
+            theme.text_or_default("system.tree.expanded.glyph", "\u{25BE}"),
+        );
+        self.visuals.set_text(
+            VIS_GLYPH_COLLAPSED,
+            theme.text_or_default("system.tree.collapsed.glyph", "\u{25B8}"),
+        );
     }
 }
 
@@ -515,7 +545,12 @@ impl<Id: Clone + Eq + Hash + 'static> Focusable for TreeView<Id> {
 }
 
 impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TreeView<Id> {
-    fn handle_event(&mut self, area: ratatui::layout::Rect, event: UiRawEvent, bus: &mut EventBus) -> EventResult {
+    fn handle_event(
+        &mut self,
+        area: ratatui::layout::Rect,
+        event: UiRawEvent,
+        bus: &mut EventBus,
+    ) -> EventResult {
         let rows = self.flat_rows();
         let window_rows = visible_window_rows(area, &self.state, self.chrome.visual());
         match event {
@@ -583,28 +618,35 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TreeView<Id
             }
             UiRawEvent::MouseMove { column, row } => {
                 self.state.hovered_row =
-                    rendered_row_index_from_point(&self.rendered_row_areas, column, row).or_else(|| {
-                        row_index_from_point(
-                            area,
-                            &self.state,
-                            &self.visuals,
-                            self.chrome.visual(),
-                            self.max_row_width(),
-                            rows.len(),
-                            column,
-                            row,
-                        )
-                    });
+                    rendered_row_index_from_point(&self.rendered_row_areas, column, row).or_else(
+                        || {
+                            row_index_from_point(
+                                area,
+                                &self.state,
+                                &self.visuals,
+                                self.chrome.visual(),
+                                self.max_row_width(),
+                                rows.len(),
+                                column,
+                                row,
+                            )
+                        },
+                    );
                 EventResult::Bubble
             }
             UiRawEvent::MouseDown { column, row } => {
                 let content = tree_content_area(area, &self.state, self.chrome.visual());
                 if content.width > 0 && content.height > 0 {
-                    let pane = tree_scroll_pane_state(&self.state, self.max_row_width(), rows.len())
-                        .with_window_size(content.height as usize, content.width as usize);
+                    let pane =
+                        tree_scroll_pane_state(&self.state, self.max_row_width(), rows.len())
+                            .with_window_size(content.height as usize, content.width as usize);
                     if scroll_corner_hit(content, &pane, column, row) {
                         bus.publish(build_scroll_action(&self.id, &pane, ScrollActionKind::Down));
-                        bus.publish(build_scroll_action(&self.id, &pane, ScrollActionKind::Right));
+                        bus.publish(build_scroll_action(
+                            &self.id,
+                            &pane,
+                            ScrollActionKind::Right,
+                        ));
                         return EventResult::Handled;
                     }
                     if let Some(drag) = start_scroll_drag(content, &pane, column, row) {
@@ -620,7 +662,9 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TreeView<Id
                                 }
                             }),
                         ));
-                        if let Some(offset) = drag_scroll_to_offset(content, &pane, drag, column, row) {
+                        if let Some(offset) =
+                            drag_scroll_to_offset(content, &pane, drag, column, row)
+                        {
                             match drag.target {
                                 crate::components::scroll_pane::ScrollThumbHit::Vertical => {
                                     let mut next = pane.clone();
@@ -628,7 +672,9 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TreeView<Id
                                     bus.publish(build_scroll_action(
                                         &self.id,
                                         &next,
-                                        ScrollActionKind::Dragged(crate::traits::ScrollAxis::Vertical),
+                                        ScrollActionKind::Dragged(
+                                            crate::traits::ScrollAxis::Vertical,
+                                        ),
                                     ));
                                     self.state.scroll = offset;
                                 }
@@ -638,7 +684,9 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TreeView<Id
                                     bus.publish(build_scroll_action(
                                         &self.id,
                                         &next,
-                                        ScrollActionKind::Dragged(crate::traits::ScrollAxis::Horizontal),
+                                        ScrollActionKind::Dragged(
+                                            crate::traits::ScrollAxis::Horizontal,
+                                        ),
                                     ));
                                     self.state.x_scroll = offset;
                                 }
@@ -707,18 +755,20 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TreeView<Id
                     }
                 }
                 if let Some(index) =
-                    rendered_row_index_from_point(&self.rendered_row_areas, column, row).or_else(|| {
-                        row_index_from_point(
-                            area,
-                            &self.state,
-                            &self.visuals,
-                            self.chrome.visual(),
-                            self.max_row_width(),
-                            rows.len(),
-                            column,
-                            row,
-                        )
-                    })
+                    rendered_row_index_from_point(&self.rendered_row_areas, column, row).or_else(
+                        || {
+                            row_index_from_point(
+                                area,
+                                &self.state,
+                                &self.visuals,
+                                self.chrome.visual(),
+                                self.max_row_width(),
+                                rows.len(),
+                                column,
+                                row,
+                            )
+                        },
+                    )
                 {
                     let can_expand = rows.get(index).is_some_and(|tree_row| tree_row.can_expand);
                     let chevron_hit =
@@ -809,11 +859,18 @@ impl<Id: Clone + Eq + Hash + 'static + Into<CoreId>> HandleEvent for TreeView<Id
 }
 
 impl<Id: Clone + Eq + Hash + 'static> Render for TreeView<Id> {
-    fn render_with_context(&self, frame: &mut Frame<'_>, area: ratatui::layout::Rect, ctx: &ComponentContext) {
+    fn render_with_context(
+        &self,
+        frame: &mut Frame<'_>,
+        area: ratatui::layout::Rect,
+        ctx: &ComponentContext,
+    ) {
         let mut resolved = self.clone();
         let resolved_theme = resolved.theme_binding.resolve(&ctx.theme);
         resolved.apply_theme_to_self(resolved_theme.clone());
-        let border = resolved.chrome.resolved_visual(&resolved_theme, self.focused, false);
+        let border = resolved
+            .chrome
+            .resolved_visual(&resolved_theme, self.focused, false);
         draw_tree_view(
             frame,
             area,
@@ -844,9 +901,10 @@ impl<Id: Clone + Eq + Hash + 'static> Component for TreeView<Id> {
             1u16.saturating_add(border.width_overhead()),
             1u16.saturating_add(border.height_overhead()),
         );
-        let preferred = self
-            .size_constraint
-            .apply_to(ComponentSize::new(preferred_width.max(1), preferred_height.max(1)));
+        let preferred = self.size_constraint.apply_to(ComponentSize::new(
+            preferred_width.max(1),
+            preferred_height.max(1),
+        ));
         let min = self.size_constraint.apply_to(min);
         SizeHint::new(min, preferred, None)
     }
@@ -905,48 +963,60 @@ pub fn draw_tree_view(
         flatten_nodes(&state.nodes, None, &mut Vec::new(), visuals, &mut flat);
         flat
     };
-    let pane = tree_scroll_pane_state(state, rows.iter().map(|row| row.width).max().unwrap_or(0), rows.len())
-        .with_window_size(content.height as usize, content.width as usize)
-        .with_theme(theme, focused);
+    let pane = tree_scroll_pane_state(
+        state,
+        rows.iter().map(|row| row.width).max().unwrap_or(0),
+        rows.len(),
+    )
+    .with_window_size(content.height as usize, content.width as usize)
+    .with_theme(theme, focused);
 
-    draw_scroll_pane(frame, content, &pane, |frame, content_area, y_range, x_range| {
-        let row_w = x_range.1.saturating_sub(x_range.0);
-        let visible_count = y_range.1.min(rows.len()).saturating_sub(y_range.0);
-        let mut cached_rows = Vec::with_capacity(visible_count);
-        let mut cached_chevrons = Vec::new();
-        for (local_row, index) in (y_range.0..y_range.1.min(rows.len())).enumerate() {
-            let row = &rows[index];
-            let style = if state.selected.as_deref() == Some(row.id.as_str()) {
-                visuals.style(VIS_SELECTED_STYLE).unwrap_or_default()
-            } else if state.hovered_row == Some(index) {
-                visuals.style(VIS_HOVERED_STYLE).unwrap_or_default()
-            } else {
-                visuals.style(VIS_TEXT_STYLE).unwrap_or_default()
-            };
-            let row_area = ratatui::layout::Rect::new(
-                content_area.x,
-                content_area.y.saturating_add(local_row as u16),
-                content_area.width,
-                1,
-            );
-            cached_rows.push((index, row_area));
-            if let Some(chevron_area) = chevron_rect_for_row(row, row_area, x_range.0) {
-                cached_chevrons.push((index, chevron_area));
+    draw_scroll_pane(
+        frame,
+        content,
+        &pane,
+        |frame, content_area, y_range, x_range| {
+            let row_w = x_range.1.saturating_sub(x_range.0);
+            let visible_count = y_range.1.min(rows.len()).saturating_sub(y_range.0);
+            let mut cached_rows = Vec::with_capacity(visible_count);
+            let mut cached_chevrons = Vec::new();
+            for (local_row, index) in (y_range.0..y_range.1.min(rows.len())).enumerate() {
+                let row = &rows[index];
+                let style = if state.selected.as_deref() == Some(row.id.as_str()) {
+                    visuals.style(VIS_SELECTED_STYLE).unwrap_or_default()
+                } else if state.hovered_row == Some(index) {
+                    visuals.style(VIS_HOVERED_STYLE).unwrap_or_default()
+                } else {
+                    visuals.style(VIS_TEXT_STYLE).unwrap_or_default()
+                };
+                let row_area = ratatui::layout::Rect::new(
+                    content_area.x,
+                    content_area.y.saturating_add(local_row as u16),
+                    content_area.width,
+                    1,
+                );
+                cached_rows.push((index, row_area));
+                if let Some(chevron_area) = chevron_rect_for_row(row, row_area, x_range.0) {
+                    cached_chevrons.push((index, chevron_area));
+                }
+                frame.render_widget(
+                    Paragraph::new(build_row_line(row, visuals, style, x_range.0, row_w)),
+                    row_area,
+                );
             }
-            frame.render_widget(Paragraph::new(build_row_line(row, visuals, style, x_range.0, row_w)), row_area);
-        }
-        *rendered_row_areas.borrow_mut() = cached_rows;
-        *rendered_chevron_areas.borrow_mut() = cached_chevrons;
-        for local_row in visible_count..content_area.height as usize {
-            let row_area = ratatui::layout::Rect::new(
-                content_area.x,
-                content_area.y.saturating_add(local_row as u16),
-                content_area.width,
-                1,
-            );
-            frame.render_widget(Paragraph::new(" ".repeat(row_w)), row_area);
-        }
-    });
+            *rendered_row_areas.borrow_mut() = cached_rows;
+            *rendered_chevron_areas.borrow_mut() = cached_chevrons;
+            for local_row in visible_count..content_area.height as usize {
+                let row_area = ratatui::layout::Rect::new(
+                    content_area.x,
+                    content_area.y.saturating_add(local_row as u16),
+                    content_area.width,
+                    1,
+                );
+                frame.render_widget(Paragraph::new(" ".repeat(row_w)), row_area);
+            }
+        },
+    );
 }
 
 fn chevron_rect_for_row(
@@ -963,8 +1033,8 @@ fn chevron_rect_for_row(
         return None;
     }
 
-    let chevron_start = screen_width(&row.guide_prefix)
-        .saturating_add(screen_width(&row.branch_prefix));
+    let chevron_start =
+        screen_width(&row.guide_prefix).saturating_add(screen_width(&row.branch_prefix));
     let chevron_end = chevron_start.saturating_add(chevron_width as usize);
 
     if chevron_end <= x_offset {
@@ -1004,7 +1074,13 @@ fn rendered_row_index_from_point(
         })
 }
 
-fn build_row_line(row: &FlatTreeRow, visuals: &ComponentVisuals, base_style: Style, start: usize, width: usize) -> Line<'static> {
+fn build_row_line(
+    row: &FlatTreeRow,
+    visuals: &ComponentVisuals,
+    base_style: Style,
+    start: usize,
+    width: usize,
+) -> Line<'static> {
     let mut spans = Vec::new();
     let mut segments = build_segments(row, visuals, base_style);
     let mut col = 0usize;
@@ -1036,11 +1112,18 @@ fn build_row_line(row: &FlatTreeRow, visuals: &ComponentVisuals, base_style: Sty
     Line::from(spans)
 }
 
-fn build_segments(row: &FlatTreeRow, visuals: &ComponentVisuals, base_style: Style) -> Vec<(String, Style)> {
+fn build_segments(
+    row: &FlatTreeRow,
+    visuals: &ComponentVisuals,
+    base_style: Style,
+) -> Vec<(String, Style)> {
     let mut segments = Vec::new();
     let label_style = base_style;
     let chevron_style = base_style.bg(TuiColor::Reset);
-    let guide_style = visuals.style(VIS_GUIDE_STYLE).unwrap_or_default().bg(TuiColor::Reset);
+    let guide_style = visuals
+        .style(VIS_GUIDE_STYLE)
+        .unwrap_or_default()
+        .bg(TuiColor::Reset);
 
     if !row.guide_prefix.is_empty() {
         segments.push((row.guide_prefix.clone(), guide_style));
@@ -1055,7 +1138,11 @@ fn build_segments(row: &FlatTreeRow, visuals: &ComponentVisuals, base_style: Sty
     segments
 }
 
-fn tree_scroll_pane_state(state: &TreeViewState, total_cols: usize, total_rows: usize) -> ScrollPaneState {
+fn tree_scroll_pane_state(
+    state: &TreeViewState,
+    total_cols: usize,
+    total_rows: usize,
+) -> ScrollPaneState {
     ScrollPaneState {
         offset: state.scroll,
         total_items: total_rows,
@@ -1134,7 +1221,11 @@ fn row_index_from_point(
     None
 }
 
-fn visible_window_rows(area: ratatui::layout::Rect, state: &TreeViewState, border: &BorderStyle) -> usize {
+fn visible_window_rows(
+    area: ratatui::layout::Rect,
+    state: &TreeViewState,
+    border: &BorderStyle,
+) -> usize {
     let content = tree_content_area(area, state, border);
     content.height.max(1) as usize
 }
@@ -1175,7 +1266,9 @@ fn flatten_nodes(
         let mut branch_prefix = String::new();
         if parent_key.is_some() {
             branch_prefix.push_str(if is_last {
-                visuals.text(VIS_GLYPH_LAST_BRANCH).unwrap_or("\u{2514}\u{2500}")
+                visuals
+                    .text(VIS_GLYPH_LAST_BRANCH)
+                    .unwrap_or("\u{2514}\u{2500}")
             } else {
                 visuals.text(VIS_GLYPH_BRANCH).unwrap_or("\u{251C}\u{2500}")
             });
@@ -1209,7 +1302,13 @@ fn flatten_nodes(
 
         if node.expanded {
             ancestors_have_next.push(!is_last);
-            flatten_nodes(&node.children, Some(&node.id), ancestors_have_next, visuals, rows);
+            flatten_nodes(
+                &node.children,
+                Some(&node.id),
+                ancestors_have_next,
+                visuals,
+                rows,
+            );
             ancestors_have_next.pop();
         }
     }

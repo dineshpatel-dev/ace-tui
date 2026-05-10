@@ -1,25 +1,28 @@
 use std::hash::Hash;
 use std::time::{Duration, Instant};
 
-use crossterm::event::{Event as TerminalEvent, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind};
+use crossterm::event::{
+    Event as TerminalEvent, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
+};
+use ratatui::Frame;
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
-use ratatui::Frame;
 
 use crate::components::pane::Pane;
 use crate::system::{
-    EventBus, SharedUiLogger, ToastManager, TooltipManager, Id as SystemId, push_ui_logger,
+    EventBus, Id as SystemId, SharedUiLogger, ToastManager, TooltipManager, push_ui_logger,
     render_tooltip,
 };
-use crate::themes::{Theme, THEME_NORMAL};
+use crate::themes::{THEME_NORMAL, Theme};
 use crate::traits::{
     Component, ComponentContext, ComponentSize, EventResult, Focusable, HandleEvent, Identified,
     Render, ThemeBinding, Themed, ToastKind, UiAction, UiRawEvent, Widget,
 };
 
 type ActionHandler<Id, C> = Box<dyn FnMut(&mut AppRoot<Id, C>, &UiAction)>;
+type IdleHandler<Id, C> = Box<dyn FnMut(&mut AppRoot<Id, C>)>;
 
 #[derive(Clone, Copy, Debug)]
 struct ScrollArrowRepeat {
@@ -34,6 +37,7 @@ pub struct AppRoot<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C:
     theme_binding: ThemeBinding,
     child: C,
     action_handlers: Vec<ActionHandler<Id, C>>,
+    idle_handlers: Vec<IdleHandler<Id, C>>,
     should_quit: bool,
     event_bus: EventBus,
     tooltip: TooltipManager<Id>,
@@ -48,7 +52,10 @@ pub struct AppRoot<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C:
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AppEventResult {
+    /// Event processed and visual state changed — redraw needed.
     Continue,
+    /// Event processed but nothing visual changed — skip redraw.
+    NoRedraw,
     Quit,
 }
 
@@ -60,6 +67,7 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> AppRo
             theme_binding: ThemeBinding::default(),
             child,
             action_handlers: Vec::new(),
+            idle_handlers: Vec::new(),
             should_quit: false,
             event_bus: EventBus::new(),
             tooltip: TooltipManager::default(),
@@ -110,7 +118,7 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> AppRo
     }
 
     pub fn theme(&self) -> Theme {
-self.theme_binding.resolve(&Theme::default())
+        self.theme_binding.resolve(&Theme::default())
     }
 
     pub fn child_mut(&mut self) -> &mut C {
@@ -126,7 +134,12 @@ self.theme_binding.resolve(&Theme::default())
     }
 
     /// Convenience shorthand: push a toast without going through the event bus.
-    pub fn push_toast(&mut self, kind: ToastKind, message: impl Into<String>, duration_ms: Option<u64>) -> u64 {
+    pub fn push_toast(
+        &mut self,
+        kind: ToastKind,
+        message: impl Into<String>,
+        duration_ms: Option<u64>,
+    ) -> u64 {
         let theme = self.theme();
         self.toast_manager.push(kind, message, duration_ms, &theme)
     }
@@ -136,6 +149,16 @@ self.theme_binding.resolve(&Theme::default())
         F: FnMut(&mut AppRoot<Id, C>, &UiAction) + 'static,
     {
         self.action_handlers.push(Box::new(handler));
+        self
+    }
+
+    /// Register a callback invoked every idle tick (~16 ms when no input arrives).
+    /// Use this to poll shared state and fire toasts or other side-effects.
+    pub fn on_idle<F>(mut self, handler: F) -> Self
+    where
+        F: FnMut(&mut AppRoot<Id, C>) + 'static,
+    {
+        self.idle_handlers.push(Box::new(handler));
         self
     }
 
@@ -174,8 +197,11 @@ self.theme_binding.resolve(&Theme::default())
     pub fn handle_terminal_event(&mut self, area: Rect, event: TerminalEvent) -> AppEventResult {
         match event {
             TerminalEvent::Key(key) if key.kind == KeyEventKind::Press => {
-                if matches!(key.code, KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('Q'))
-                    || (matches!(key.code, KeyCode::Char('c')) && key.modifiers.contains(KeyModifiers::CONTROL))
+                if matches!(
+                    key.code,
+                    KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('Q')
+                ) || (matches!(key.code, KeyCode::Char('c'))
+                    && key.modifiers.contains(KeyModifiers::CONTROL))
                 {
                     self.request_quit();
                     return AppEventResult::Quit;
@@ -231,15 +257,18 @@ self.theme_binding.resolve(&Theme::default())
                 };
 
                 if let Some(ui_event) = ui_event {
-                    match ui_event {
+                    let is_mouse_move = matches!(ui_event, UiRawEvent::MouseMove { .. });
+                    let tooltip_changed = match ui_event {
                         UiRawEvent::MouseMove { column, row } => {
-                            self.refresh_tooltip_hover(area, column, row);
+                            self.refresh_tooltip_hover(area, column, row)
                         }
                         UiRawEvent::MouseDown { column, row } => {
                             self.tooltip.hide();
                             if self.toast_manager.handle_click(column, row) {
                                 // Click consumed by a toast close button.
-                                if self.should_quit { return AppEventResult::Quit; }
+                                if self.should_quit {
+                                    return AppEventResult::Quit;
+                                }
                                 return AppEventResult::Continue;
                             }
                             self.repeat_candidate = Some((column, row));
@@ -249,6 +278,7 @@ self.theme_binding.resolve(&Theme::default())
                                 column,
                                 row,
                             });
+                            true
                         }
                         UiRawEvent::MouseDownRight { column, row } => {
                             self.tooltip.hide();
@@ -259,6 +289,7 @@ self.theme_binding.resolve(&Theme::default())
                                 column,
                                 row,
                             });
+                            true
                         }
                         UiRawEvent::MouseDrag { column, row } => {
                             self.tooltip.hide();
@@ -271,6 +302,7 @@ self.theme_binding.resolve(&Theme::default())
                                 self.repeat_candidate = None;
                                 self.scroll_repeat = None;
                             }
+                            true
                         }
                         UiRawEvent::MouseUp { .. }
                         | UiRawEvent::ScrollUp { .. }
@@ -280,12 +312,21 @@ self.theme_binding.resolve(&Theme::default())
                             self.tooltip.hide();
                             self.repeat_candidate = None;
                             self.scroll_repeat = None;
+                            true
                         }
-                        _ => {}
-                    }
+                        _ => false,
+                    };
                     let mut ignored_bus = EventBus::new();
-                    let _ = self.handle_event(area, ui_event, &mut ignored_bus);
+                    let result = self.handle_event(area, ui_event, &mut ignored_bus);
                     self.repeat_candidate = None;
+
+                    if self.should_quit {
+                        return AppEventResult::Quit;
+                    }
+                    // For mouse-move, skip the redraw if nothing visually changed.
+                    if is_mouse_move && !result.is_dirty() && !tooltip_changed {
+                        return AppEventResult::NoRedraw;
+                    }
                 }
 
                 if self.should_quit {
@@ -336,9 +377,16 @@ self.theme_binding.resolve(&Theme::default())
                 }
             }
             // Handle toast requests.
-            if let UiAction::ToastRequested { kind, message, duration_ms, .. } = action {
+            if let UiAction::ToastRequested {
+                kind,
+                message,
+                duration_ms,
+                ..
+            } = action
+            {
                 let theme = self.theme_binding.resolve(&Theme::default());
-                self.toast_manager.push(*kind, message.clone(), *duration_ms, &theme);
+                self.toast_manager
+                    .push(*kind, message.clone(), *duration_ms, &theme);
             }
             self.child.handle_action(action);
             for handler in &mut handlers {
@@ -348,8 +396,10 @@ self.theme_binding.resolve(&Theme::default())
         self.action_handlers = handlers;
     }
 
-    fn refresh_tooltip_hover(&mut self, area: Rect, column: u16, row: u16) {
-        let in_rect = |r: Rect| column >= r.x && column < r.x + r.width && row >= r.y && row < r.y + r.height;
+    /// Returns `true` if an active (visible) tooltip was cleared — caller should redraw.
+    fn refresh_tooltip_hover(&mut self, area: Rect, column: u16, row: u16) -> bool {
+        let in_rect =
+            |r: Rect| column >= r.x && column < r.x + r.width && row >= r.y && row < r.y + r.height;
         let over_overlay = self.overlay_stack.iter().any(|(_, r)| in_rect(*r));
         let over_toast = self.toast_manager.overlay_rects().any(in_rect);
         let target = if over_overlay || over_toast {
@@ -360,13 +410,18 @@ self.theme_binding.resolve(&Theme::default())
                 .downcast_ref::<Pane<Id>>()
                 .and_then(|pane| pane.tooltip_at(self.content_area(area), column, row))
         };
-        self.tooltip.update_hover(target, Instant::now());
+        self.tooltip.update_hover(target, Instant::now())
     }
 
     pub(crate) fn handle_idle(&mut self, area: Rect) {
         let now = Instant::now();
         self.toast_manager.tick(now);
         self.handle_scroll_repeat(area);
+        let mut idle = std::mem::take(&mut self.idle_handlers);
+        for h in &mut idle {
+            h(self);
+        }
+        self.idle_handlers = idle;
         let Some(target) = self.tooltip.tick(now, &self.theme()) else {
             return;
         };
@@ -420,13 +475,17 @@ fn is_line_scroll_action(action: &UiAction) -> bool {
     )
 }
 
-impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Identified<Id> for AppRoot<Id, C> {
+impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Identified<Id>
+    for AppRoot<Id, C>
+{
     fn id(&self) -> &Id {
         &self.id
     }
 }
 
-impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Themed for AppRoot<Id, C> {
+impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Themed
+    for AppRoot<Id, C>
+{
     fn apply_theme(&mut self, theme: Theme) {
         if !self.theme_binding.has_override() {
             self.theme_binding.set_merged_theme(theme);
@@ -438,7 +497,9 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Theme
     }
 }
 
-impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Focusable for AppRoot<Id, C> {
+impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Focusable
+    for AppRoot<Id, C>
+{
     fn set_focused(&mut self, focused: bool) {
         self.child.set_focused(focused);
     }
@@ -456,7 +517,9 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Focus
     }
 }
 
-impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> HandleEvent for AppRoot<Id, C> {
+impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> HandleEvent
+    for AppRoot<Id, C>
+{
     fn handle_event(&mut self, area: Rect, event: UiRawEvent, _bus: &mut EventBus) -> EventResult {
         let _logger_guard = push_ui_logger(self.logger.clone());
         let result = {
@@ -470,7 +533,9 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Handl
                     UiRawEvent::KeyPress(key)
                         if matches!(key.code, KeyCode::BackTab)
                             || (matches!(key.code, KeyCode::Tab)
-                                && key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT)) =>
+                                && key
+                                    .modifiers
+                                    .contains(crossterm::event::KeyModifiers::SHIFT)) =>
                     {
                         self.child.focus_last();
                         EventResult::Handled
@@ -493,7 +558,9 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Handl
     }
 }
 
-impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Render for AppRoot<Id, C> {
+impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Render
+    for AppRoot<Id, C>
+{
     fn render_with_context(&self, frame: &mut Frame<'_>, area: Rect, ctx: &ComponentContext) {
         let _logger_guard = push_ui_logger(self.logger.clone());
         if area.width == 0 || area.height == 0 {
@@ -519,12 +586,11 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Rende
             );
         }
 
-        self.child
-            .render_with_context(
-                frame,
-                self.content_area(area),
-                &ComponentContext::new(theme.clone()).with_logger_handle(self.logger.clone()),
-            );
+        self.child.render_with_context(
+            frame,
+            self.content_area(area),
+            &ComponentContext::new(theme.clone()).with_logger_handle(self.logger.clone()),
+        );
         if !self.toast_manager.is_empty() {
             self.toast_manager.render(area, frame.buffer_mut(), &theme);
         }
@@ -534,7 +600,9 @@ impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Rende
     }
 }
 
-impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Component for AppRoot<Id, C> {
+impl<Id: Clone + Eq + Hash + Into<crate::system::Id> + 'static, C: Widget> Component
+    for AppRoot<Id, C>
+{
     fn size_hint(&self) -> crate::traits::SizeHint {
         let child = self.child.size_hint().preferred;
         crate::traits::SizeHint::fixed(ComponentSize::new(
